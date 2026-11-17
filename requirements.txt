@@ -3,3 +3,11 @@ cffi==2.1.1
 pycparser==3.12
 pytest==9.2.0
 ruff==0.17.5
+# Flattening measures (swf/metrics). On Spark (aarch64) torch must be the CPU build:
+#   .venv/bin/pip install torch==2.15.0+cpu --index-url https://download.pytorch.org/whl/cpu
+torch==2.15.0+cpu
+numpy==2.5.5
+transformers==5.23.0
+sentence-transformers==6.3.0
+scipy==1.18.1
+scikit-learn==1.9.1
