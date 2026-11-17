@@ -138,11 +138,26 @@ def test_author_note_editor_uses_its_letter_variant():
         assert prompts.P2_5_LETTER in editor_prompt(lens, "P", "D").user
 
 
-def test_editor_prompt_requires_note_exactly_for_author_note_lens():
+def test_author_note_editor_requires_the_note():
     with pytest.raises(ValueError):
         editor_prompt(Lens.AUTHOR_NOTE, "P", "D")
-    with pytest.raises(ValueError):
-        editor_prompt(Lens.CRAFT, "P", "D", "N")
+
+
+def test_other_editors_see_the_note_only_when_given():
+    for lens in (Lens.CRAFT, Lens.CREATIVITY, Lens.HERMENEUTIC):
+        without = editor_prompt(lens, "P", "D").user
+        with_note = editor_prompt(lens, "P", "D", "NOTE TEXT").user
+        assert "<author_note>" not in without and "NOTE TEXT" not in without
+        block = prompts.AUTHOR_NOTE_BLOCK.format(author_note="NOTE TEXT")
+        # The note block comes right before the lens's own, unchanged instructions.
+        assert block + prompts.LENS_TEMPLATES[lens] in with_note
+        assert with_note.replace(block, "") == without
+
+
+def test_author_note_block_is_the_verbatim_opening_of_p2_4():
+    assert prompts.P2_4_AUTHOR_NOTE_LENS.startswith(prompts.AUTHOR_NOTE_BLOCK)
+    assert prompts.AUTHOR_NOTE_BLOCK.startswith("The author of Part Two has sent this note")
+    assert prompts.AUTHOR_NOTE_BLOCK.rstrip().endswith("</author_note>")
 
 
 def test_revision_prompts():

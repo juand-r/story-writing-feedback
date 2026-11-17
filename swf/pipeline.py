@@ -20,6 +20,7 @@ CLI: ``python -m swf.pipeline --config run.toml --split test --first-n 3``.
 """
 
 import argparse
+import dataclasses
 import importlib
 import json
 import os
@@ -62,6 +63,25 @@ EDITOR_STAGES = {lens: f"E_{lens.value}" for lens in LENS_ORDER}
 MATCHED_REVISION_STAGES = {lens: f"R{index}" for index, lens in enumerate(LENS_ORDER, start=2)}
 MISMATCHED_SUFFIX = "x"
 MISMATCHED_REVISION_STAGES = {lens: stage + MISMATCHED_SUFFIX for lens, stage in MATCHED_REVISION_STAGES.items()}
+# Added to the stage names of the craft, creativity and meaning editors, and of the
+# revisions that use their letters, when those editors are also given the author's
+# note. Drafts, notes, R1 and the author's-aims editor keep their names, so one store
+# can hold both conditions and both share the same drafts.
+SEES_NOTE_SUFFIX = "+note"
+
+
+def stage_names(editors_see_author_note: bool) -> tuple[dict, dict, dict]:
+    """Editor, matched-revision and mismatched-revision stage names for one condition."""
+
+    def tag(lens: Lens, stage: str) -> str:
+        return stage + SEES_NOTE_SUFFIX if editors_see_author_note and lens is not Lens.AUTHOR_NOTE else stage
+
+    return (
+        {lens: tag(lens, stage) for lens, stage in EDITOR_STAGES.items()},
+        {lens: tag(lens, stage) for lens, stage in MATCHED_REVISION_STAGES.items()},
+        {lens: tag(lens, stage) for lens, stage in MISMATCHED_REVISION_STAGES.items()},
+    )
+
 
 ID_SEPARATOR = "|"
 DONOR_PREFIX = "donor="
@@ -110,6 +130,9 @@ class PipelineConfig:
     derangement_seed: int
     backend_factory: str  # "module.path:callable"; called as callable(model, **backend_args)
     backend_args: dict[str, Any] = field(default_factory=dict)
+    # Give the craft, creativity and meaning editors the author's note too (the
+    # author's-aims editor always gets it). Off by default (JD 2026-11-17).
+    editors_see_author_note: bool = False
 
 
 _TOP_LEVEL_KEYS = {
@@ -120,6 +143,7 @@ _TOP_LEVEL_KEYS = {
     "mismatched_letters",
     "derangement_seed",
 }
+_OPTIONAL_TOP_LEVEL_KEYS = {"editors_see_author_note"}
 _SAMPLING_KEYS = {"temperature", "top_p", "seed", "max_tokens"}
 _BACKEND_KEYS = {"factory", "args"}
 
@@ -137,7 +161,8 @@ def load_config(path: Path) -> PipelineConfig:
     Required: ``model``, ``store_path``, ``target_word_fraction``, ``paragraph_window``, ``mismatched_letters``,
     ``derangement_seed``, ``[sampling]`` with ``temperature`` and ``top_p``, and
     ``[backend]`` with ``factory``. Optional: ``sampling.seed``, ``sampling.max_tokens``
-    (omit for the model's full output limit), ``[backend.args]``.
+    (omit for the model's full output limit), ``[backend.args]``,
+    ``editors_see_author_note`` (default false).
 
     Args:
         path: TOML file.
@@ -150,7 +175,12 @@ def load_config(path: Path) -> PipelineConfig:
     """
     with open(path, "rb") as handle:
         raw = tomllib.load(handle)
-    _check_keys(raw, _TOP_LEVEL_KEYS | {"sampling", "backend"}, _TOP_LEVEL_KEYS | {"sampling", "backend"}, "top level")
+    _check_keys(
+        raw,
+        _TOP_LEVEL_KEYS | _OPTIONAL_TOP_LEVEL_KEYS | {"sampling", "backend"},
+        _TOP_LEVEL_KEYS | {"sampling", "backend"},
+        "top level",
+    )
     _check_keys(raw["sampling"], _SAMPLING_KEYS, {"temperature", "top_p"}, "sampling")
     _check_keys(raw["backend"], _BACKEND_KEYS, {"factory"}, "backend")
     return PipelineConfig(
@@ -163,6 +193,7 @@ def load_config(path: Path) -> PipelineConfig:
         derangement_seed=int(raw["derangement_seed"]),
         backend_factory=raw["backend"]["factory"],
         backend_args=dict(raw["backend"].get("args", {})),
+        editors_see_author_note=bool(raw.get("editors_see_author_note", False)),
     )
 
 
@@ -463,6 +494,8 @@ def run_pipeline(
     if len(by_key) != len(stories):
         raise ValueError("duplicate story keys in the run")
 
+    editor_stages, matched_stages, mismatched_stages = stage_names(config.editors_see_author_note)
+
     def rid(story: Story, stage: str, donor: str | None = None) -> str:
         return request_id(story.key, model, stage, donor)
 
@@ -500,15 +533,16 @@ def run_pipeline(
     jobs = []
     for story in stories:
         for lens in LENS_ORDER:
-            stage = EDITOR_STAGES[lens]
+            stage = editor_stages[lens]
+            sees_note = lens is Lens.AUTHOR_NOTE or config.editors_see_author_note
             if story.key not in drafts:
                 skip(stage, story, "no usable draft")
                 continue
-            if lens is Lens.AUTHOR_NOTE and story.key not in notes:
+            if sees_note and story.key not in notes:
                 skip(stage, story, "no usable author's note")
                 continue
             draft = drafts[story.key]
-            note = notes[story.key] if lens is Lens.AUTHOR_NOTE else None
+            note = notes[story.key] if sees_note else None
             prompt = editor_prompt(lens, story.part_one, draft, note)
             request = _make_request(rid(story, stage), prompt, sampling)
             jobs.append(Job(request, stage, story.key, lens=lens, checks=_editor_checks(lens, story.part_one, draft)))
@@ -516,7 +550,7 @@ def run_pipeline(
     letters: dict[tuple[str, Lens], str] = {}
     for story in stories:
         for lens in LENS_ORDER:
-            record = records.get(rid(story, EDITOR_STAGES[lens]))
+            record = records.get(rid(story, editor_stages[lens]))
             if record is not None and record["status"] == STATUS_OK:
                 letters[(story.key, lens)] = record["checks"]["letter"]
 
@@ -524,9 +558,9 @@ def run_pipeline(
     donors = seeded_derangement(list(by_key), config.derangement_seed) if config.mismatched_letters else {}
     jobs = []
     for story in stories:
-        stages = [STAGE_SELF_REVISION, *MATCHED_REVISION_STAGES.values()]
+        stages = [STAGE_SELF_REVISION, *matched_stages.values()]
         if config.mismatched_letters:
-            stages += list(MISMATCHED_REVISION_STAGES.values())
+            stages += list(mismatched_stages.values())
         if story.key not in drafts:
             for stage in stages:
                 skip(stage, story, "no usable draft")
@@ -541,10 +575,10 @@ def run_pipeline(
         else:
             skip(STAGE_SELF_REVISION, story, "no usable author's note")
         for lens in LENS_ORDER:
-            letter_sources = [(MATCHED_REVISION_STAGES[lens], story.key, None)]
+            letter_sources = [(matched_stages[lens], story.key, None)]
             if config.mismatched_letters:
                 donor = donors[story.key]
-                letter_sources.append((MISMATCHED_REVISION_STAGES[lens], donor, donor))
+                letter_sources.append((mismatched_stages[lens], donor, donor))
             for stage, letter_story, donor in letter_sources:
                 letter = letters.get((letter_story, lens))
                 if letter is None:
@@ -590,7 +624,12 @@ class FakeBackend:
     @staticmethod
     def stage_of(request: ChatRequest) -> str:
         """Return the stage part of a request id."""
-        return request.request_id.split(ID_SEPARATOR)[2]
+        return FakeBackend.stage_of_id(request.request_id)
+
+    @staticmethod
+    def stage_of_id(rid: str) -> str:
+        """Return the stage part of a request id string."""
+        return rid.split(ID_SEPARATOR)[2]
 
     @staticmethod
     def _section(user: str, header: str) -> str:
@@ -607,7 +646,7 @@ class FakeBackend:
         if stage.startswith("E_"):
             draft = self._section(request.user, "PART TWO (draft):\n")
             quote = " ".join(draft.split()[:4])
-            lens = Lens(stage.removeprefix("E_"))
+            lens = Lens(stage.removeprefix("E_").removesuffix(SEES_NOTE_SUFFIX))
             headings = "\n".join(f"{heading}\nText «{quote}»." for heading in REQUIRED_LETTER_HEADINGS[lens])
             if request.request_id in self.no_letter_ids:
                 return f"NOTES\nSome notes.\n{headings}"
@@ -665,11 +704,19 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--first-n", type=int, help="only the first N stories of --split")
     parser.add_argument("--story-keys", help="comma-separated story keys, e.g. test/example_000,test/example_004")
     parser.add_argument("--data-dir", type=Path, default=DEFAULT_DATA_DIR)
+    parser.add_argument(
+        "--editors-see-author-note",
+        action="store_true",
+        help="also give the author's note to the craft, creativity and meaning editors "
+        "(the author's-aims editor always gets it); overrides the config",
+    )
     args = parser.parse_args(argv)
     if args.first_n is not None and args.split is None:
         parser.error("--first-n needs --split")
 
     config = load_config(args.config)
+    if args.editors_see_author_note:
+        config = dataclasses.replace(config, editors_see_author_note=True)
     keys = args.story_keys.split(",") if args.story_keys else None
     stories = select_stories(
         load_tmas(
@@ -681,7 +728,11 @@ def main(argv: list[str] | None = None) -> int:
         args.first_n,
         keys,
     )
-    print(f"model={config.model} stories={len(stories)} store={config.store_path}", flush=True)
+    print(
+        f"model={config.model} stories={len(stories)} store={config.store_path} "
+        f"editors_see_author_note={config.editors_see_author_note}",
+        flush=True,
+    )
     summary = run_pipeline(stories, make_backend(config), config)
     print(summary.render(), flush=True)
     return EXIT_FAILURES if summary.n_problems else 0

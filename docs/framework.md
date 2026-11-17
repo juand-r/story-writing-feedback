@@ -108,6 +108,10 @@ author sees only the LETTER.
 | R4 | Hermeneutic editor's letter (P2.3 + P2.5) | P4 |
 | R5 | Author's-note editor's letter (P2.4 + its own letter variant) | P4 |
 
+Only the author's-aims editor sees the author's note (as in the brainstorm).
+An option gives it to the other three editors as well (flag
+`--editors-see-author-note`, off by default; see `docs/data-decisions.md`).
+
 Revisions must stay within ±10% of the draft's word count (the prompts say so);
 the code records any that do not.
 

@@ -71,3 +71,19 @@ checks this. Readings chosen where the brainstorm is not explicit:
    editor, which takes its own letter variant (750 words, four headings).
 4. The brainstorm uses straight apostrophes inside the prompts and curly ones
    in its labels; each is kept as written.
+
+## 2026-11-17 — author's note for the other editors (option, off by default)
+
+JD asked for a switch that also gives the author's note to the craft, creativity
+and meaning editors. Default: off, as in the brainstorm (only the author's-aims
+editor, P2.4, sees the note). Turn it on with the command-line flag
+`--editors-see-author-note` or the config key `editors_see_author_note = true`.
+
+- **Text used.** The brainstorm has no wording for this case. These editors get the
+  exact opening of P2.4 that introduces the note ("The author of Part Two has sent
+  this note with the draft:" followed by the note in `<author_note>` tags), placed
+  before their own instructions, which are unchanged and do not mention the note.
+- **Stage names.** With the switch on, the three editors and the revisions that use
+  their letters get a `+note` suffix (e.g. `E_craft+note`, `R2+note`, `R2x+note`).
+  Drafts, author's notes, R1, the author's-aims editor and R5/R5x keep their names,
+  so both conditions can share one store and are compared on the same drafts.

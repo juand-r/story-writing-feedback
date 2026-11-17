@@ -16,6 +16,12 @@ Three gaps in the brainstorm are filled here, each behind a named constant:
 * The P2 wrapper's ``{lens}`` slot takes one of P2.1–P2.4 and its ``{letter}`` slot
   takes P2.5, except that the author's-note editor (P2.4) takes the letter variant
   headed "For author's note editor" in the brainstorm.
+
+Optional (off by default; JD 2026-11-17): the craft, creativity and meaning editors
+can also be given the author's note. The brainstorm has no text for this, so they
+get ``AUTHOR_NOTE_BLOCK``, the exact opening of P2.4 that introduces the note,
+placed before their own instructions. Their instructions are unchanged and do not
+mention the note.
 """
 
 # ruff: noqa: E501  (verbatim prompt text keeps the brainstorm's long lines)
@@ -209,6 +215,10 @@ class Lens(StrEnum):
     AUTHOR_NOTE = "author_note"
 
 
+# The opening of P2.4 that introduces the note (verbatim, including its blank lines).
+# Given to the other editors only when they are set to see the author's note.
+AUTHOR_NOTE_BLOCK = P2_4_AUTHOR_NOTE_LENS[: P2_4_AUTHOR_NOTE_LENS.index("Read the author's note")]
+
 LENS_TEMPLATES: dict[Lens, str] = {
     Lens.CRAFT: P2_1_CRAFT_LENS,
     Lens.CREATIVITY: P2_2_CREATIVITY_LENS,
@@ -278,18 +288,24 @@ def editor_prompt(lens: Lens, prefix: str, draft: str, author_note: str | None =
         lens: Which editor.
         prefix: Part One.
         draft: The model's Part Two.
-        author_note: The P1 output; required for ``Lens.AUTHOR_NOTE`` and forbidden otherwise.
+        author_note: The P1 output. Required for ``Lens.AUTHOR_NOTE``. For the other
+            lenses it is optional: if given, ``AUTHOR_NOTE_BLOCK`` (P2.4's opening) is
+            placed before the lens instructions.
 
     Returns:
         The filled prompt.
 
     Raises:
-        ValueError: If ``author_note`` is given for the wrong lens or missing for the right one.
+        ValueError: If ``lens`` is ``Lens.AUTHOR_NOTE`` and ``author_note`` is missing.
     """
-    if (lens is Lens.AUTHOR_NOTE) != (author_note is not None):
-        raise ValueError(f"author_note must be given exactly when lens is {Lens.AUTHOR_NOTE.value}")
-    lens_values = {"author_note": author_note} if lens is Lens.AUTHOR_NOTE else {}
-    lens_text = fill(LENS_TEMPLATES[lens], **lens_values)
+    if lens is Lens.AUTHOR_NOTE:
+        if author_note is None:
+            raise ValueError(f"author_note is required for lens {Lens.AUTHOR_NOTE.value}")
+        lens_text = fill(LENS_TEMPLATES[lens], author_note=author_note)
+    elif author_note is not None:
+        lens_text = fill(AUTHOR_NOTE_BLOCK, author_note=author_note) + fill(LENS_TEMPLATES[lens])
+    else:
+        lens_text = fill(LENS_TEMPLATES[lens])
     user = fill(P2_WRAPPER, prefix=prefix, draft=draft, lens=lens_text, letter=LETTER_TEMPLATES[lens])
     return Prompt(system=EDITOR_AND_REVISION_SYSTEM, user=user)
 

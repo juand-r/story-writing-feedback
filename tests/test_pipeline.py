@@ -14,6 +14,7 @@ from swf.pipeline import (
     LENS_ORDER,
     MATCHED_REVISION_STAGES,
     MISMATCHED_REVISION_STAGES,
+    SEES_NOTE_SUFFIX,
     STAGE_AUTHOR_NOTE,
     STAGE_CONTINUATION,
     STAGE_SELF_REVISION,
@@ -29,6 +30,7 @@ from swf.pipeline import (
     request_id,
     run_pipeline,
     seeded_derangement,
+    stage_names,
 )
 from swf.prompts import Lens
 
@@ -365,3 +367,65 @@ def test_config_rejects_unknown_and_missing_keys(tmp_path):
     path.write_text(CONFIG_TOML.format(store="x").replace("top_p = 0.95", ""), encoding="utf-8")
     with pytest.raises(ValueError, match="missing keys"):
         load_config(path)
+
+
+# --- editors_see_author_note (JD 2026-11-17) --------------------------------------------
+
+NOTE_LENSES = (Lens.CRAFT, Lens.CREATIVITY, Lens.HERMENEUTIC)
+
+
+def test_by_default_only_the_aims_editor_sees_the_note(tmp_path, stories):
+    config = make_config(tmp_path)
+    run_pipeline(stories, FakeBackend(MODEL), config)
+    ids = {r["request_id"]: r for r in read_store(config.store_path)}
+    for story in stories:
+        for lens in NOTE_LENSES:
+            user = ids[request_id(story.key, MODEL, EDITOR_STAGES[lens])]["result"]["request"]["user"]
+            assert "<author_note>" not in user
+        aims = ids[request_id(story.key, MODEL, EDITOR_STAGES[Lens.AUTHOR_NOTE])]["result"]["request"]["user"]
+        assert "<author_note>" in aims
+    assert not any(SEES_NOTE_SUFFIX in rid for rid in ids)
+
+
+def test_flag_gives_the_note_to_all_editors_and_tags_their_stages(tmp_path, stories):
+    config = replace(make_config(tmp_path), editors_see_author_note=True)
+    summary = run_pipeline(stories, FakeBackend(MODEL), config)
+    assert summary.n_problems == 0
+    ids = {r["request_id"]: r for r in read_store(config.store_path)}
+    assert len(ids) == N_STORIES * STAGES_PER_STORY_WITH_MISMATCHED
+    editor_stages, matched, mismatched = stage_names(True)
+    for story in stories:
+        note = ids[request_id(story.key, MODEL, STAGE_AUTHOR_NOTE)]["result"]["text"]
+        for lens in LENS_ORDER:
+            stage = editor_stages[lens]
+            assert stage.endswith(SEES_NOTE_SUFFIX) == (lens is not Lens.AUTHOR_NOTE)
+            user = ids[request_id(story.key, MODEL, stage)]["result"]["request"]["user"]
+            assert f"<author_note>\n{note}\n</author_note>" in user
+            assert request_id(story.key, MODEL, matched[lens]) in ids
+
+
+def test_both_conditions_share_drafts_notes_and_unaffected_stages(tmp_path, stories):
+    config = make_config(tmp_path)
+    run_pipeline(stories, FakeBackend(MODEL), config)
+    second = FakeBackend(MODEL)
+    run_pipeline(stories, second, replace(config, editors_see_author_note=True))
+    new_stages = {FakeBackend.stage_of_id(rid) for call in second.calls for rid in call}
+    _, matched, mismatched = stage_names(True)
+    expected = {
+        *(f"{EDITOR_STAGES[lens]}{SEES_NOTE_SUFFIX}" for lens in NOTE_LENSES),
+        *(matched[lens] for lens in NOTE_LENSES),
+        *(mismatched[lens] for lens in NOTE_LENSES),
+    }
+    assert new_stages == expected  # no new drafts, notes, R1, aims-editor letters or R5/R5x
+
+
+def test_cli_flag_turns_it_on(tmp_path):
+    config_path = tmp_path / "run.toml"
+    store = tmp_path / "store.jsonl"
+    config_path.write_text(CONFIG_TOML.format(store=store), encoding="utf-8")
+    assert not load_config(config_path).editors_see_author_note
+    argv = ["--config", str(config_path), "--split", "test", "--first-n", "2", "--editors-see-author-note"]
+    assert main(argv) == 0
+    stages = {FakeBackend.stage_of_id(r["request_id"]) for r in read_store(store)}
+    assert f"{EDITOR_STAGES[Lens.CRAFT]}{SEES_NOTE_SUFFIX}" in stages
+    assert EDITOR_STAGES[Lens.CRAFT] not in stages
