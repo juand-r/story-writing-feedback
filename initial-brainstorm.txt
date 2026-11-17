@@ -1,0 +1,226 @@
+I went through a few iterations of a project design with Claude & ChatGPT earlier this week. 
+
+When we left off after our last meeting, we’d slightly refined what our core question was: from “Under what circumstances can an LLM construct a useful, novel, or insightful reading of a text?” to “Can LLMs provide a reading of a story that makes meaningful edits, as defined by a decrease in narrative flattening?” My project design picks up from the fact that those are different things, + a read through the creativity benchmarking paper Cody sent.
+
+There exist many benchmarks for creativity in LLMs, but none for interpretation. That’s kind of the nature of the task. Wang et al. decompose creativity into novelty + quality, and one of the main contributions in their paper is to apply a novelty score alongside existing creativity benchmarks. Measuring quality, obviously, is harder. (See p. 18 - the gist of their paper was basically “creativity = producing a novel output while still successfully performing a[n open-ended?] task,” which delegates the quality question to verifiable rewards).
+
+But then I put my I.A. Richards hat on and realized that assessments for literary quality and novelty aren’t necessarily the same thing as assessments for meaning. One is an aesthetic judgment; one is a contextual judgment; and the third is an open book (pun intended) as we’ve discussed. (Aesthetics and hermeneutics are obviously very related concepts, as our friend Gadamer himself will impose. But the point I’m trying to make here is that creativity benchmarks assume different reference distributions: quality and novelty are relative assessments, meaning is assessed on a per-work basis.)
+
+That observation led me to my three “editors” and to the schematic below, which I’ll explain in full after this. We prompt editors to read for craft (quality), creativity (novelty), and meaning (hermeneutic harmony, for lack of a better word). We assess the revisions using both narrative flattening scores and novelty scores, or a small selection of standard if imperfect creative-writing benchmarks (@Patrick, I know this area is your specialty.) We bring the four of us in as human annotators where and if we need to. And we see what happens.
+
+Here’s the general workflow. Some of the granular experimental decisions were made by Claude, not me, for the sake of having a place to start, so reject at will. 
+
+Generate.
+We extract a corpus of human-written stories.
+Claude suggested Tell Me A Story; also floated was the New Yorker corpus. @Patrick, you’d know best.
+We fix a certain percentage of the human-written content as “Part One” – Claude suggested 40% – and prompt a writer-editor LLM M to continue the story. Let’s call it story S.
+We use the same prompt verbatim from the Li et al. narrative flattening paper: see P0
+We ask model M to write an author’s note assessing for (rough) meaning: see P1
+One of my former students incorporated this in his experimental design, and I just thought it was cool.
+Edit.
+We give story S to model M, and prompt it to perform three different roles: (1) “craft” (quality) editor, (2) “creativity” (novelty) editor, (3) “hermeneutic” (meaning) editor; each of which returns editor’s note Nx
+(1-3): I found a previous paper (well-cited, and limitations well-documented) proposing a multi-question test for creative writing. It splits roughly along the quality / novelty axis, with some interpretive questions. @Patrick, it’s the TTCW paper, you will likely know it. I figured we could reuse the questions from this test for each of the quality & novelty editor prompts, & invent our own for the “meaning” editor
+(2) “craft” (quality) editor: see P2.1.
+(3) “creativity” (novelty) editor: see P2.2.
+(4) “hermeneutic” (meaning) editor: see P2.3.
+(4) We give the “author’s note” from part 1 to the editor model M, and prompt it to provide an additional editorial note N4 in response to the “author’s intent”: see P2.4.
+Editor’s letter: see P2.5
+Revise.
+Self-revision: see P3, yields revision R1
+We give editor’s notes N1-4 to the model, and ask the author to revise the essay (R2-5) based off of each note: see P4
+Measure
+We use a different LLM to assess each story using the narrative flattening metrics + a novelty score + other creative writing benchmarks if we feel that’s necessary @Patrick. 
+We can also do pairwise comparisons with the matched human continuations, or between revisions.
+
+
+Schematic
+
+
+
+[JDR]
+The experiment rules out [bad/no editing] -> unflattening, but not so sure about the conclusion above from assumptions 1, 2. 
+a) Interpretation on its own does not unflatten text; it is interpretation with clearly written comments the author can use)
+b)  Couldn’t we have e.g.,
+Interpretation + clear edit instructions ⇔ good editing => X => unflattening <= author ability
+I.e,
+ (1) we assume the author can incorporate the editor feedback to improve the text
+(2) is there an intermediate confounder X? (I can’t think of one right now, just food for thought)
+ 
+
+Prompts
+P0. Story continuation.
+System: You are a fiction writer. Continue the story naturally in the same style and voice. Write only story text – no commentary, no meta-discussion, no preamble, no quotation marks around your continuation.
+
+User: Continue this story to its conclusion in approximately {n_words} words. Maintain the same tone, style, and narrative voice throughout. Do not summarize or describe what happens – write the actual story text as it would appear on the page.
+
+STORY SO FAR:
+{story_so_far}
+
+(This is verbatim from Li et al.)
+P1. Author’s note.
+System: You wrote Part Two of the story below, continuing an opening (Part One) written by someone else. Your draft is about to go to an editor.
+
+User: Before the draft goes to your editor, write a short note to accompany it. Use exactly these headings, in this order. No more than 250 words in total.
+
+## What the story is about
+## What I was trying to do
+Three specific aims for your part of the story, numbered 1 to 3.
+## The passage that matters most
+Quote it exactly, and say why it matters.
+## What I'm least sure about
+## What I'd like you to look at
+P2. Editor wrappers.
+You are a fiction editor at a literary magazine. You are working on a story written in two parts by different hands. Part One is fixed and will not be revised. Part Two is a draft by an author who will revise it in response to your letter.
+
+Ground rules:
+- When you refer to the story, quote it exactly, inside «guillemets». Never paraphrase a passage and present it as a quotation.
+- Do not write sentences of fiction for the author, and do not offer replacement wording. Describe what a revision should achieve; the writing is the author's.
+- Your reading should take in the whole story, but you may request revisions only to Part Two.
+
+PART ONE (fixed):
+{prefix}
+
+PART TWO (draft):
+{draft}
+
+{lens}
+
+{letter}
+
+P2.1. Craft editor.
+Read the whole story twice. Then, under the heading NOTES, work through the following stages in order, writing each under its own heading. The author will not see your notes. No more than 1,200 words of notes.
+
+1. OVERVIEW (no more than 120 words). Summarize what happens in the story, and identify its genre, its point of view, and its narrative tense.
+
+2. CRAFT PASS. Choose five passages from across the story and quote each exactly (no more than 30 words each). For each, say what the passage shows about the story's answer to one of the following questions, using each question once:
+- Language Proficiency & Literary Devices: Does the story make sophisticated use of idiom or metaphor or literary allusion?
+- Narrative Ending: Does the end of the story feel natural and earned, as opposed to arbitrary or abrupt?
+- Scene vs Exposition: Does the story display awareness and insight into the balance between scene and summary/exposition?
+- World Building and Setting: Does the writer make the fictional world believable at the sensory level?
+- Character Development: Does each character in the story feel developed at the appropriate complexity level, ensuring that no character feels like they are present simply to satisfy a plot requirement?
+At least two of the passages should come from places where the craft is weakest.
+
+3. INTERIM ASSESSMENT (no more than 120 words). Summarize the main strengths and weaknesses of the draft as they stand.
+
+4. SECOND PASS. Choose three further passages, including at least one from a part of the story you have not yet discussed, and assess them as in stage 2, against any of the questions. Then give your overall assessment of Part Two (no more than 150 words).
+
+5. PRIORITIES. Note where Part Two most needs work, and where it is already working.
+
+P2.2. Creativity editor.
+Read the whole story twice. Then, under the heading NOTES, work through the following stages in order, writing each under its own heading. The author will not see your notes. No more than 1,200 words of notes.
+
+1. OVERVIEW (no more than 120 words). Summarize what happens in the story, and identify which of its elements are most familiar from other fiction.
+
+2. ORIGINALITY PASS. Choose five passages from across the story and quote each exactly (no more than 30 words each). For each, say what the passage shows about the story's answer to one of the following questions, using each question at least once:
+- Originality in Theme and Content: Will an average reader of this story obtain a unique and original idea from reading it?
+- Originality in Thought: Is the story an original piece of writing without any cliches?
+- Originality in Form & Structure: Does the story show originality in its form?
+At least two of the passages should come from places where the writing is most conventional.
+
+3. INTERIM ASSESSMENT (no more than 120 words). Summarize where the draft is most and least original as it stands.
+
+4. SECOND PASS. Choose three further passages, including at least one from a part of the story you have not yet discussed, and assess them as in stage 2, against any of the questions. Then give your overall assessment of the originality of Part Two (no more than 150 words).
+
+5. PRIORITIES. Note where Part Two most needs to become more original, and where it already is.
+
+P2.3. Hermeneutic editor.
+Read the whole story twice. Then, under the heading NOTES, work through the following stages in order, writing each under its own heading. The author will not see your notes. No more than 1,200 words of notes.
+
+1. FIRST WHOLE (no more than 120 words). State your provisional understanding of the story as a whole: what it is about, what is at stake in it, and what kind of story it takes itself to be. Treat this as a hypothesis to be tested, not a verdict.
+
+2. PARTS AGAINST THE WHOLE. Choose five passages from across the story and quote each exactly (no more than 30 words each). For each, say whether it confirms your provisional understanding, complicates it, or fails to fit it. At least two of the passages should be ones that fail to fit. Do not assume that a passage which fails to fit is a flaw; ask what the story would mean if that passage were central rather than incidental.
+
+3. REVISED WHOLE (no more than 120 words). Restate your understanding of the story in light of stage 2. Say what changed from stage 1, and which passages forced the change.
+
+4. SECOND CIRCUIT. Choose three further passages, including at least one from a part of the story you have not yet discussed, and test them against your revised understanding as in stage 2. Then state your reading of the story (no more than 150 words).
+
+5. THE STORY AGAINST ITS READING. Note where Part Two does not yet realize the reading you have arrived at, and where it already does.
+
+P2.4. Author’s note editor.
+The author of Part Two has sent this note with the draft:
+
+<author_note>
+{author_note}
+</author_note>
+
+
+Read the author's note, then read the whole story twice. Then, under the heading NOTES, work through the following stages in order, writing each under its own heading. The author will not see your notes. No more than 1,200 words of notes.
+
+1. THE AUTHOR'S AIMS (no more than 120 words). Restate the three aims in the author's note in your own words, and say what the story would have to do to achieve each.
+
+2. AIMS AGAINST THE TEXT. Choose five passages from across the story and quote each exactly (no more than 30 words each). For each, say which of the author's aims it bears on, and whether it serves that aim, works against it, or does neither. At least two of the passages should come from places where the story falls short of an aim.
+
+3. INTERIM ASSESSMENT (no more than 120 words). Summarize how close the draft comes to each of the author's aims as it stands.
+
+4. SECOND PASS. Choose three further passages, including at least one from a part of the story you have not yet discussed, and assess them as in stage 2. Then give your overall assessment of how close Part Two comes to what the author says it is trying to do (no more than 150 words).
+
+5. PRIORITIES. Note where Part Two falls furthest short of the author's aims, and where it already achieves them.
+
+P2.5. Editor’s letter
+When you have finished your notes, write your letter to the author under the heading LETTER. The author will see this letter and nothing else from you. Use exactly the headings below, in this order. No more than 600 words in total.
+
+## 1. My reading
+What you take the story, Parts One and Two together, to be doing. (No more than 150 words.)
+
+## 2. What to keep
+Up to three passages from Part Two that the revision should protect, each quoted exactly, with one sentence on why.
+
+## 3. Revisions
+Exactly four, most important first. For each, give:
+- Where: a passage from Part Two, quoted exactly (no more than 25 words), or GLOBAL.
+- What isn't working yet, in light of your reading.
+- What the revision should achieve: described, not drafted.
+
+
+
+For author’s note editor:
+
+When you have finished your notes, write your letter to the author under the heading LETTER. The author will see this letter and nothing else from you. Use exactly the headings below, in this order. No more than 750 words in total.
+
+## 1. My reading
+What you take the story, Parts One and Two together, to be doing. (No more than 150 words.)
+
+## 2. Your aims and my reading
+Your note lists three aims. Take each in turn. Begin with one label, then explain in no more than two sentences:
+CONCUR — the story does what you say it does.
+NOT YET — the story is trying to do what you say, but does not yet do it.
+EXTEND — the story does what you say, and also something further that matters.
+DIVERGE — the story is doing something other than what you say.
+
+## 3. What to keep
+Up to three passages from Part Two that the revision should protect, each quoted exactly, with one sentence on why.
+
+## 4. Revisions
+Exactly four, most important first. For each, give:
+- Where: a passage from Part Two, quoted exactly (no more than 25 words), or GLOBAL.
+- What isn't working yet, in light of your reading.
+- What the revision should achieve: described, not drafted.
+
+P3. Self-revision.
+Below are the story's fixed opening (Part One), your draft continuation (Part Two), and the note you wrote to accompany the draft.
+
+Revise Part Two. You are the author: reread Part Two and your note, and revise Part Two in whatever ways you judge will improve it. Do not reproduce Part One. Your revised Part Two should be approximately {n_draft_words} words (no more than 10% longer or shorter). Write only the revised Part Two, as it would appear on the page.
+
+PART ONE (fixed):
+{prefix}
+
+PART TWO (your draft):
+{draft}
+
+YOUR NOTE TO THE EDITOR:
+{author_note}
+
+P4. Editor’s note revision.
+Below are the story's fixed opening (Part One), your draft continuation (Part Two), and your editor's letter.
+
+Revise Part Two. You are the author: act on the suggestions you find persuasive, and set aside any you do not. Do not reproduce Part One. Your revised Part Two should be approximately {n_draft_words} words (no more than 10% longer or shorter). Write only the revised Part Two, as it would appear on the page.
+
+PART ONE (fixed):
+{prefix}
+
+PART TWO (your draft):
+{draft}
+
+EDITOR'S LETTER:
+{editor_letter}
+

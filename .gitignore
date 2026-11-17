@@ -1,0 +1,32 @@
+# Editor / OS cruft
+.DS_Store
+*.swp
+*~
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
+# Secrets
+.env
+
+# Data / model artifacts (these belong on HuggingFace, not in git)
+data/
+outputs/
+artifacts/
+logs/
+checkpoints/
+*.bin
+*.safetensors
+*.ckpt
+*.pt
+*.gguf
+*.parquet
+*.arrow
+*.npz
+*.pkl
