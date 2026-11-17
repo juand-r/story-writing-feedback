@@ -51,7 +51,7 @@ def main() -> None:
     print(f"Downloaded to {path}")
 
     LOCK_FILE.parent.mkdir(exist_ok=True)
-    stamp = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+    stamp = datetime.datetime.now(datetime.UTC).isoformat(timespec="seconds")
     with LOCK_FILE.open("a") as f:
         f.write(f"{args.repo_id}\t{sha}\t{need_gb:.1f}GB\t{stamp}\n")
     print(f"Recorded revision in {LOCK_FILE}")
