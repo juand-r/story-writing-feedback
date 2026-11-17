@@ -150,6 +150,9 @@ Every text scored: human Part Two, D, R1–R5, R2x–R5x.
   (StyleDistance embeddings: MMD² against the human set, and variance relative
   to the human set). One number per condition and model, not per story.
 
+Choices we made where the paper does not specify a computation, and the
+alternatives kept in the code: `docs/metrics-decisions.md`.
+
 **Other scores (later):** pairwise comparisons by the judge model (each
 revision vs. D, matched vs. mismatched); novelty score; TTCW questions
 (Chakrabarty et al., 2024, arXiv:2309.14556).
