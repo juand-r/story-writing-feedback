@@ -1,0 +1,367 @@
+"""Tests for swf/pipeline.py, using the deterministic FakeBackend on real TMAS stories."""
+
+import json
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+
+from swf.backends.base import BatchGenerationError
+from swf.data import load_tmas
+from swf.parse import extract_letter, word_count
+from swf.pipeline import (
+    EDITOR_STAGES,
+    LENS_ORDER,
+    MATCHED_REVISION_STAGES,
+    MISMATCHED_REVISION_STAGES,
+    STAGE_AUTHOR_NOTE,
+    STAGE_CONTINUATION,
+    STAGE_SELF_REVISION,
+    STATUS_FAILED,
+    STATUS_OK,
+    STATUS_TRUNCATED,
+    FakeBackend,
+    PipelineConfig,
+    ResultStore,
+    SamplingConfig,
+    load_config,
+    main,
+    request_id,
+    run_pipeline,
+    seeded_derangement,
+)
+from swf.prompts import Lens
+
+MODEL = "fake-model"
+N_STORIES = 3
+STAGES_PER_STORY_MATCHED = 1 + 1 + 4 + 1 + 4  # P0, P1, four editors, R1, R2-R5
+STAGES_PER_STORY_WITH_MISMATCHED = STAGES_PER_STORY_MATCHED + 4  # plus R2x-R5x
+N_STAGE_CALLS = 4  # P0, P1, editors, revisions
+
+
+@pytest.fixture(scope="module")
+def stories():
+    return [story for story in load_tmas(splits=("test",))][:N_STORIES]
+
+
+def make_config(tmp_path: Path, mismatched: bool = True, temperature: float = 1.0) -> PipelineConfig:
+    return PipelineConfig(
+        model=MODEL,
+        store_path=tmp_path / "store.jsonl",
+        target_word_fraction=0.4,
+        paragraph_window=0.05,
+        sampling=SamplingConfig(temperature=temperature, top_p=0.95, seed=7),
+        mismatched_letters=mismatched,
+        derangement_seed=0,
+        backend_factory="swf.pipeline:FakeBackend",
+    )
+
+
+def read_store(path: Path) -> list[dict]:
+    with open(path, encoding="utf-8") as handle:
+        return [json.loads(line) for line in handle]
+
+
+def by_id(records: list[dict]) -> dict[str, dict]:
+    return {record["request_id"]: record for record in records}
+
+
+# ---------------------------------------------------------------- end to end
+
+
+def test_end_to_end_three_real_stories(tmp_path, stories):
+    config = make_config(tmp_path)
+    backend = FakeBackend(MODEL)
+    summary = run_pipeline(stories, backend, config)
+
+    assert summary.n_problems == 0, summary.render()
+    assert len(backend.calls) == N_STAGE_CALLS  # one generate() call per stage, across all stories
+    records = read_store(config.store_path)
+    assert len(records) == N_STORIES * STAGES_PER_STORY_WITH_MISMATCHED
+    assert len({r["request_id"] for r in records}) == len(records)
+    assert all(r["status"] == STATUS_OK for r in records)
+    ids = by_id(records)
+
+    for story in stories:
+        # P0: n_words is the word count of the human Part Two; the story so far is Part One.
+        p0 = ids[request_id(story.key, MODEL, STAGE_CONTINUATION)]["result"]["request"]
+        assert f"approximately {word_count(story.human_part_two)} words" in p0["user"]
+        assert p0["user"].endswith("STORY SO FAR:\n" + story.part_one)
+        assert p0["temperature"] == 1.0 and p0["top_p"] == 0.95 and p0["seed"] == 7 and p0["max_tokens"] is None
+
+        draft = ids[request_id(story.key, MODEL, STAGE_CONTINUATION)]["result"]["text"]
+        note = ids[request_id(story.key, MODEL, STAGE_AUTHOR_NOTE)]["result"]["text"]
+        n_draft = word_count(draft)
+
+        r1 = ids[request_id(story.key, MODEL, STAGE_SELF_REVISION)]
+        assert f"approximately {n_draft} words" in r1["result"]["request"]["user"]
+        assert r1["result"]["request"]["user"].endswith(note)
+        assert r1["checks"]["length"]["draft_words"] == n_draft
+
+        author_note_editor = ids[request_id(story.key, MODEL, EDITOR_STAGES[Lens.AUTHOR_NOTE])]
+        assert f"<author_note>\n{note}\n</author_note>" in author_note_editor["result"]["request"]["user"]
+
+        for lens in LENS_ORDER:
+            editor = ids[request_id(story.key, MODEL, EDITOR_STAGES[lens])]
+            letter = extract_letter(editor["result"]["text"])
+            assert editor["checks"]["letter"] == letter
+            assert editor["checks"]["letter_headings"]["ok"]
+            assert all(q["verbatim"] for q in editor["checks"]["letter_quotations_in_part_two"])
+            # The fake editor also quotes «not in the story» in its notes; it must be reported, not hidden.
+            assert [q["verbatim"] for q in editor["checks"]["all_quotations_in_story"]].count(False) == 1
+
+            revision = ids[request_id(story.key, MODEL, MATCHED_REVISION_STAGES[lens])]
+            user = revision["result"]["request"]["user"]
+            assert user.endswith("EDITOR'S LETTER:\n" + letter)
+            assert "NOTES" not in user  # only the LETTER section reaches the author
+            assert f"approximately {n_draft} words" in user
+
+
+def test_mismatched_letters_use_same_lens_same_donor(tmp_path, stories):
+    config = make_config(tmp_path)
+    run_pipeline(stories, FakeBackend(MODEL), config)
+    records = read_store(config.store_path)
+    ids = by_id(records)
+    donors = seeded_derangement([s.key for s in stories], config.derangement_seed)
+    for story in stories:
+        donor = donors[story.key]
+        assert donor != story.key
+        own_draft = ids[request_id(story.key, MODEL, STAGE_CONTINUATION)]["result"]["text"]
+        for lens in LENS_ORDER:
+            record = ids[request_id(story.key, MODEL, MISMATCHED_REVISION_STAGES[lens], donor)]
+            assert record["donor_story_key"] == donor and record["story_key"] == story.key
+            assert record["lens"] == lens.value
+            donor_letter = ids[request_id(donor, MODEL, EDITOR_STAGES[lens])]["checks"]["letter"]
+            own_letter = ids[request_id(story.key, MODEL, EDITOR_STAGES[lens])]["checks"]["letter"]
+            user = record["result"]["request"]["user"]
+            assert user.endswith("EDITOR'S LETTER:\n" + donor_letter) and donor_letter != own_letter
+            assert f"PART TWO (your draft):\n{own_draft}\n" in user  # the author's own draft
+            assert f"approximately {word_count(own_draft)} words" in user
+    mismatched = [r for r in records if r["donor_story_key"] is not None]
+    assert len(mismatched) == N_STORIES * len(LENS_ORDER)
+
+
+def test_mismatched_letters_can_be_turned_off(tmp_path, stories):
+    config = make_config(tmp_path, mismatched=False)
+    summary = run_pipeline(stories, FakeBackend(MODEL), config)
+    records = read_store(config.store_path)
+    assert summary.n_problems == 0
+    assert len(records) == N_STORIES * STAGES_PER_STORY_MATCHED
+    assert all(r["donor_story_key"] is None for r in records)
+
+
+def test_request_ids_are_deterministic(tmp_path, stories):
+    first = [r["request_id"] for r in read_store(_run(tmp_path / "a", stories))]
+    second = [r["request_id"] for r in read_store(_run(tmp_path / "b", stories))]
+    assert first == second
+    assert request_id("test/example_000", MODEL, "R2x", "test/example_004") == (
+        "test/example_000|fake-model|R2x|donor=test/example_004"
+    )
+
+
+def _run(directory: Path, stories) -> Path:
+    config = make_config(directory)
+    run_pipeline(stories, FakeBackend(MODEL), config)
+    return config.store_path
+
+
+# ---------------------------------------------------------------- resume
+
+
+def test_resume_after_crash_skips_stored_requests(tmp_path, stories):
+    config = make_config(tmp_path)
+    crashing = FakeBackend(MODEL, crash_on_stage=STAGE_SELF_REVISION)
+    with pytest.raises(RuntimeError, match="simulated crash"):
+        run_pipeline(stories, crashing, config)
+    stored = read_store(config.store_path)
+    assert len(stored) == N_STORIES * (1 + 1 + 4)  # P0, P1, editors were saved before the crash
+
+    resumed = FakeBackend(MODEL)
+    summary = run_pipeline(stories, resumed, config)
+    assert summary.n_problems == 0
+    assert len(resumed.calls) == 1  # only the revision stage was sent again
+    sent = set(resumed.calls[0])
+    assert not sent & {r["request_id"] for r in stored}
+    final = read_store(config.store_path)
+    assert len(final) == N_STORIES * STAGES_PER_STORY_WITH_MISMATCHED
+    assert final[: len(stored)] == stored  # earlier lines untouched
+
+    # A third run sends nothing.
+    idle = FakeBackend(MODEL)
+    run_pipeline(stories, idle, config)
+    assert idle.calls == []
+
+
+def test_resume_refuses_changed_request(tmp_path, stories):
+    run_pipeline(stories, FakeBackend(MODEL), make_config(tmp_path))
+    with pytest.raises(ValueError, match="differs from the one built now"):
+        run_pipeline(stories, FakeBackend(MODEL), make_config(tmp_path, temperature=0.5))
+
+
+def test_partial_batch_results_are_saved_before_error(tmp_path, stories):
+    class HalfFailingBackend(FakeBackend):
+        def generate(self, requests):
+            results = super().generate(requests)
+            if self.stage_of(requests[0]) != STAGE_CONTINUATION:
+                return results
+            completed = {r.request_id: r for r in results[:2]}
+            raise BatchGenerationError(completed, {results[2].request_id: RuntimeError("API down")}, [])
+
+    config = make_config(tmp_path)
+    with pytest.raises(BatchGenerationError):
+        run_pipeline(stories, HalfFailingBackend(MODEL), config)
+    saved = read_store(config.store_path)
+    assert [r["story_key"] for r in saved] == [s.key for s in stories[:2]]
+
+    resumed = FakeBackend(MODEL)
+    run_pipeline(stories, resumed, config)
+    assert resumed.calls[0] == [request_id(stories[2].key, MODEL, STAGE_CONTINUATION)]
+
+
+def test_store_rejects_corrupt_line(tmp_path):
+    path = tmp_path / "store.jsonl"
+    path.write_text('{"request_id": "a"}\n{"request_id": "b", "trunc', encoding="utf-8")
+    with pytest.raises(ValueError, match="not valid JSON"):
+        ResultStore(path)
+
+
+def test_store_rejects_duplicate_ids(tmp_path):
+    path = tmp_path / "store.jsonl"
+    path.write_text('{"request_id": "a"}\n{"request_id": "a"}\n', encoding="utf-8")
+    with pytest.raises(ValueError, match="duplicates"):
+        ResultStore(path)
+
+
+# ---------------------------------------------------------------- failures
+
+
+def test_truncated_draft_is_a_failure_and_never_reused(tmp_path, stories):
+    config = make_config(tmp_path)
+    truncated_id = request_id(stories[0].key, MODEL, STAGE_CONTINUATION)
+    backend = FakeBackend(MODEL, truncate_ids=frozenset({truncated_id}))
+    summary = run_pipeline(stories, backend, config)
+    records = read_store(config.store_path)
+    ids = by_id(records)
+
+    assert ids[truncated_id]["status"] == STATUS_TRUNCATED
+    assert "cut off" in ids[truncated_id]["failure_reason"]
+    truncated_text = ids[truncated_id]["result"]["text"]
+    assert all(truncated_text not in r["result"]["request"]["user"] for r in records)
+    assert not [r for r in records if r["story_key"] == stories[0].key and r["stage"] != STAGE_CONTINUATION]
+    assert summary.counts[STAGE_CONTINUATION]["truncated"] == 1
+    # Story 0's own later stages are skipped (P1, 4 editors, R1, R2-R5, R2x-R5x = 14), and the
+    # story whose donor is story 0 cannot get its four mismatched letters.
+    assert sum(c["skipped"] for c in summary.counts.values()) == 14 + 4
+    assert summary.n_problems == 1 + 14 + 4
+    assert "!!!" in summary.render()
+
+
+def test_truncated_editor_blocks_only_that_letter(tmp_path, stories):
+    config = make_config(tmp_path)
+    bad = request_id(stories[1].key, MODEL, EDITOR_STAGES[Lens.CRAFT])
+    summary = run_pipeline(stories, FakeBackend(MODEL, truncate_ids=frozenset({bad})), config)
+    ids = by_id(read_store(config.store_path))
+    assert ids[bad]["status"] == STATUS_TRUNCATED
+    assert request_id(stories[1].key, MODEL, MATCHED_REVISION_STAGES[Lens.CRAFT]) not in ids
+    assert request_id(stories[1].key, MODEL, MATCHED_REVISION_STAGES[Lens.CREATIVITY]) in ids
+    assert summary.counts[MATCHED_REVISION_STAGES[Lens.CRAFT]]["skipped"] == 1
+    assert summary.counts[MISMATCHED_REVISION_STAGES[Lens.CRAFT]]["skipped"] == 1  # the story whose donor is 1
+
+
+def test_missing_letter_heading_is_a_recorded_failure(tmp_path, stories):
+    config = make_config(tmp_path)
+    bad = request_id(stories[2].key, MODEL, EDITOR_STAGES[Lens.HERMENEUTIC])
+    summary = run_pipeline(stories, FakeBackend(MODEL, no_letter_ids=frozenset({bad})), config)
+    record = by_id(read_store(config.store_path))[bad]
+    assert record["status"] == STATUS_FAILED and "letter parse error" in record["failure_reason"]
+    assert summary.counts[EDITOR_STAGES[Lens.HERMENEUTIC]]["failed"] == 1
+
+
+def test_failures_are_still_reported_when_cached(tmp_path, stories):
+    config = make_config(tmp_path)
+    truncated_id = request_id(stories[0].key, MODEL, STAGE_CONTINUATION)
+    run_pipeline(stories, FakeBackend(MODEL, truncate_ids=frozenset({truncated_id})), config)
+    summary = run_pipeline(stories, FakeBackend(MODEL), config)
+    assert summary.counts[STAGE_CONTINUATION]["truncated"] == 1
+    assert summary.n_problems > 0
+
+
+def test_backend_returning_wrong_results_fails_loudly(tmp_path, stories):
+    class DroppingBackend(FakeBackend):
+        def generate(self, requests):
+            return super().generate(requests)[:-1]
+
+    with pytest.raises(ValueError, match="returned"):
+        run_pipeline(stories, DroppingBackend(MODEL), make_config(tmp_path))
+
+    class AlteringBackend(FakeBackend):
+        def generate(self, requests):
+            return [replace(r, request=replace(r.request, temperature=0.0)) for r in super().generate(requests)]
+
+    with pytest.raises(ValueError, match="does not match"):
+        run_pipeline(stories, AlteringBackend(MODEL), make_config(tmp_path / "other"))
+
+
+# ---------------------------------------------------------------- derangement
+
+
+def test_seeded_derangement():
+    keys = [f"s/{i}" for i in range(20)]
+    mapping = seeded_derangement(keys, seed=3)
+    assert sorted(mapping) == sorted(keys) and sorted(mapping.values()) == sorted(keys)
+    assert all(key != donor for key, donor in mapping.items())
+    assert mapping == seeded_derangement(list(reversed(keys)), seed=3)  # order does not matter
+    assert mapping != seeded_derangement(keys, seed=4)
+    assert seeded_derangement(["a", "b"], seed=0) == {"a": "b", "b": "a"}
+    with pytest.raises(ValueError):
+        seeded_derangement(["a"], seed=0)
+    with pytest.raises(ValueError):
+        seeded_derangement(["a", "a"], seed=0)
+
+
+# ---------------------------------------------------------------- config and CLI
+
+CONFIG_TOML = """
+model = "fake-model"
+store_path = "{store}"
+target_word_fraction = 0.4
+paragraph_window = 0.05
+mismatched_letters = true
+derangement_seed = 0
+
+[sampling]
+temperature = 1.0
+top_p = 0.95
+
+[backend]
+factory = "swf.pipeline:FakeBackend"
+"""
+
+
+def test_cli_runs_first_n_of_a_split(tmp_path, capsys):
+    config_path = tmp_path / "run.toml"
+    store = tmp_path / "out" / "store.jsonl"
+    config_path.write_text(CONFIG_TOML.format(store=store), encoding="utf-8")
+    assert main(["--config", str(config_path), "--split", "test", "--first-n", "3"]) == 0
+    assert len(read_store(store)) == N_STORIES * STAGES_PER_STORY_WITH_MISMATCHED
+    assert "No truncated, failed or skipped jobs." in capsys.readouterr().out
+    config = load_config(config_path)
+    assert config.sampling.max_tokens is None and config.sampling.seed is None
+
+
+def test_cli_story_keys(tmp_path):
+    config_path = tmp_path / "run.toml"
+    store = tmp_path / "store.jsonl"
+    config_path.write_text(CONFIG_TOML.format(store=store), encoding="utf-8")
+    assert main(["--config", str(config_path), "--story-keys", "train/example_065,validation/example_002"]) == 0
+    assert {r["story_key"] for r in read_store(store)} == {"train/example_065", "validation/example_002"}
+
+
+def test_config_rejects_unknown_and_missing_keys(tmp_path):
+    path = tmp_path / "run.toml"
+    path.write_text(CONFIG_TOML.format(store="x") + "\nprefix_fraction = 0.4\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="unknown keys"):
+        load_config(path)
+    path.write_text(CONFIG_TOML.format(store="x").replace("top_p = 0.95", ""), encoding="utf-8")
+    with pytest.raises(ValueError, match="missing keys"):
+        load_config(path)

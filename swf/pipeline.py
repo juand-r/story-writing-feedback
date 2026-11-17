@@ -1,0 +1,691 @@
+"""Run the generate → edit → revise stages for one model over a list of stories.
+
+Stages, in order (each is one ``backend.generate`` call over all stories):
+
+1. ``P0``: the model continues Part One (the draft).
+2. ``P1``: the model writes an author's note about its draft.
+3. Editors ``E_craft``, ``E_creativity``, ``E_hermeneutic``, ``E_author_note`` (P2 + lens + letter).
+4. Revisions: ``R1`` (P3, self-revision with the author's note), ``R2``–``R5`` (P4, one per
+   editor letter, in the lens order above) and, when ``mismatched_letters`` is on,
+   ``R2x``–``R5x``: P4 with the same lens's letter written by the same model for a
+   *different* story (the donor). Each story has one donor for all four lenses, chosen
+   by a seeded derangement of the run's story keys.
+
+Every ChatResult is appended to a JSONL store as soon as its stage returns. A rerun
+skips request ids already stored, after checking that the stored request is identical
+to the one it would send now. A response cut off by the length limit
+(``finish_reason == "length"``) is recorded as a failure and never fed to a later stage.
+
+CLI: ``python -m swf.pipeline --config run.toml --split test --first-n 3``.
+"""
+
+import argparse
+import importlib
+import json
+import os
+import random
+import sys
+import tomllib
+from collections import Counter
+from collections.abc import Callable
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import Any, Protocol
+
+from swf.backends.base import BatchGenerationError
+from swf.data import DEFAULT_DATA_DIR, PARAGRAPH_SEP, TMAS_SPLITS, load_tmas
+from swf.parse import (
+    REQUIRED_LETTER_HEADINGS,
+    LetterParseError,
+    check_letter_headings,
+    check_quotations,
+    check_revision_length,
+    extract_letter,
+    word_count,
+)
+from swf.prompts import (
+    Lens,
+    Prompt,
+    author_note_prompt,
+    continuation_prompt,
+    editor_prompt,
+    letter_revision_prompt,
+    self_revision_prompt,
+)
+from swf.types import ChatRequest, ChatResult, Story
+
+STAGE_CONTINUATION = "P0"
+STAGE_AUTHOR_NOTE = "P1"
+STAGE_SELF_REVISION = "R1"
+LENS_ORDER = (Lens.CRAFT, Lens.CREATIVITY, Lens.HERMENEUTIC, Lens.AUTHOR_NOTE)
+EDITOR_STAGES = {lens: f"E_{lens.value}" for lens in LENS_ORDER}
+MATCHED_REVISION_STAGES = {lens: f"R{index}" for index, lens in enumerate(LENS_ORDER, start=2)}
+MISMATCHED_SUFFIX = "x"
+MISMATCHED_REVISION_STAGES = {lens: stage + MISMATCHED_SUFFIX for lens, stage in MATCHED_REVISION_STAGES.items()}
+
+ID_SEPARATOR = "|"
+DONOR_PREFIX = "donor="
+
+FINISH_OK = "stop"
+FINISH_TRUNCATED = "length"
+STATUS_OK = "ok"
+STATUS_TRUNCATED = "truncated"
+STATUS_FAILED = "failed"
+
+MAX_DERANGEMENT_ATTEMPTS = 10_000  # a random permutation is a derangement with probability ~1/e
+EXIT_FAILURES = 1
+
+
+class Backend(Protocol):
+    """Anything that turns a batch of requests into results, one per request, in order."""
+
+    def generate(self, requests: list[ChatRequest]) -> list[ChatResult]:
+        """Run every request and return one result per request, in the same order."""
+        ...
+
+
+# ---------------------------------------------------------------------------- config
+
+
+@dataclass(frozen=True)
+class SamplingConfig:
+    """Sampling parameters sent with every request. ``None`` means "not set"."""
+
+    temperature: float
+    top_p: float
+    seed: int | None = None
+    max_tokens: int | None = None  # None = the model's full output limit
+
+
+@dataclass(frozen=True)
+class PipelineConfig:
+    """Everything one run needs, read from a TOML file by ``load_config``."""
+
+    model: str
+    store_path: Path
+    target_word_fraction: float  # Part One target, as a fraction of the story's words
+    paragraph_window: float  # largest distance from the target for a cut at a paragraph break
+    sampling: SamplingConfig
+    mismatched_letters: bool
+    derangement_seed: int
+    backend_factory: str  # "module.path:callable"; called as callable(model, **backend_args)
+    backend_args: dict[str, Any] = field(default_factory=dict)
+
+
+_TOP_LEVEL_KEYS = {
+    "model",
+    "store_path",
+    "target_word_fraction",
+    "paragraph_window",
+    "mismatched_letters",
+    "derangement_seed",
+}
+_SAMPLING_KEYS = {"temperature", "top_p", "seed", "max_tokens"}
+_BACKEND_KEYS = {"factory", "args"}
+
+
+def _check_keys(table: dict[str, Any], allowed: set[str], required: set[str], where: str) -> None:
+    unknown = table.keys() - allowed
+    missing = required - table.keys()
+    if unknown or missing:
+        raise ValueError(f"config [{where}]: unknown keys {sorted(unknown)}, missing keys {sorted(missing)}")
+
+
+def load_config(path: Path) -> PipelineConfig:
+    """Read a run config from TOML. Unknown or missing keys are errors.
+
+    Required: ``model``, ``store_path``, ``target_word_fraction``, ``paragraph_window``, ``mismatched_letters``,
+    ``derangement_seed``, ``[sampling]`` with ``temperature`` and ``top_p``, and
+    ``[backend]`` with ``factory``. Optional: ``sampling.seed``, ``sampling.max_tokens``
+    (omit for the model's full output limit), ``[backend.args]``.
+
+    Args:
+        path: TOML file.
+
+    Returns:
+        The parsed config.
+
+    Raises:
+        ValueError: On unknown or missing keys.
+    """
+    with open(path, "rb") as handle:
+        raw = tomllib.load(handle)
+    _check_keys(raw, _TOP_LEVEL_KEYS | {"sampling", "backend"}, _TOP_LEVEL_KEYS | {"sampling", "backend"}, "top level")
+    _check_keys(raw["sampling"], _SAMPLING_KEYS, {"temperature", "top_p"}, "sampling")
+    _check_keys(raw["backend"], _BACKEND_KEYS, {"factory"}, "backend")
+    return PipelineConfig(
+        model=raw["model"],
+        store_path=Path(raw["store_path"]),
+        target_word_fraction=float(raw["target_word_fraction"]),
+        paragraph_window=float(raw["paragraph_window"]),
+        sampling=SamplingConfig(**raw["sampling"]),
+        mismatched_letters=bool(raw["mismatched_letters"]),
+        derangement_seed=int(raw["derangement_seed"]),
+        backend_factory=raw["backend"]["factory"],
+        backend_args=dict(raw["backend"].get("args", {})),
+    )
+
+
+def make_backend(config: PipelineConfig) -> Backend:
+    """Import ``config.backend_factory`` and call it with the model and backend args."""
+    module_name, _, attribute = config.backend_factory.partition(":")
+    if not attribute:
+        raise ValueError(f"backend factory must look like 'module:callable', got {config.backend_factory!r}")
+    factory = getattr(importlib.import_module(module_name), attribute)
+    return factory(config.model, **config.backend_args)
+
+
+# ---------------------------------------------------------------------------- store
+
+
+def _request_from_dict(data: dict[str, Any]) -> ChatRequest:
+    return ChatRequest(**data)
+
+
+class ResultStore:
+    """Append-only JSONL store of pipeline records, keyed by request id."""
+
+    def __init__(self, path: Path) -> None:
+        """Open the store, loading any records already in ``path``.
+
+        Raises:
+            ValueError: On an unreadable line or a duplicate request id.
+        """
+        self.path = path
+        self.records: dict[str, dict[str, Any]] = {}
+        if path.exists():
+            with open(path, encoding="utf-8") as handle:
+                for line_number, line in enumerate(handle, start=1):
+                    try:
+                        record = json.loads(line)
+                    except json.JSONDecodeError as error:
+                        raise ValueError(f"{path}:{line_number} is not valid JSON (interrupted write?)") from error
+                    request_id = record["request_id"]
+                    if request_id in self.records:
+                        raise ValueError(f"{path}:{line_number} duplicates request id {request_id!r}")
+                    self.records[request_id] = record
+
+    def append(self, record: dict[str, Any]) -> None:
+        """Write one record and flush it to disk before returning."""
+        request_id = record["request_id"]
+        if request_id in self.records:
+            raise ValueError(f"request id {request_id!r} is already stored")
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with open(self.path, "a", encoding="utf-8") as handle:
+            handle.write(json.dumps(record, ensure_ascii=False) + "\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        self.records[request_id] = record
+
+
+# ---------------------------------------------------------------------------- summary
+
+
+@dataclass
+class Summary:
+    """Counts per stage, plus every failure and skip with its reason."""
+
+    counts: dict[str, Counter] = field(default_factory=dict)
+    problems: list[str] = field(default_factory=list)
+
+    def add(self, stage: str, outcome: str, detail: str | None = None) -> None:
+        """Count one outcome ("ok", "truncated", "failed", "skipped", "cached") for a stage."""
+        self.counts.setdefault(stage, Counter())[outcome] += 1
+        if detail is not None:
+            self.problems.append(f"{stage} {outcome}: {detail}")
+
+    @property
+    def n_problems(self) -> int:
+        """Number of truncated, failed or skipped jobs (including cached failures)."""
+        return len(self.problems)
+
+    def render(self) -> str:
+        """Human-readable table of outcomes and the list of problems."""
+        outcomes = ("ok", "truncated", "failed", "skipped", "cached")
+        lines = ["stage            " + "".join(f"{name:>11}" for name in outcomes)]
+        for stage, counter in self.counts.items():
+            lines.append(f"{stage:<17}" + "".join(f"{counter[name]:>11}" for name in outcomes))
+        if self.problems:
+            lines.append(f"!!! {self.n_problems} PROBLEM(S): truncated, failed or skipped jobs:")
+            lines.extend(f"!!!   {problem}" for problem in self.problems)
+        else:
+            lines.append("No truncated, failed or skipped jobs.")
+        return "\n".join(lines)
+
+
+# ---------------------------------------------------------------------------- stages
+
+
+@dataclass(frozen=True)
+class Job:
+    """One request plus what the pipeline needs to file and check its result."""
+
+    request: ChatRequest
+    stage: str
+    story_key: str
+    donor_story_key: str | None = None
+    lens: Lens | None = None
+    checks: Callable[[str], dict[str, Any]] | None = None  # extra checks on the output text; may raise
+
+
+def request_id(story_key: str, model: str, stage: str, donor_story_key: str | None = None) -> str:
+    """Deterministic request id: "<story>|<model>|<stage>[|donor=<story>]"."""
+    parts = [story_key, model, stage]
+    if donor_story_key is not None:
+        parts.append(DONOR_PREFIX + donor_story_key)
+    return ID_SEPARATOR.join(parts)
+
+
+def _make_request(rid: str, prompt: Prompt, sampling: SamplingConfig) -> ChatRequest:
+    return ChatRequest(
+        request_id=rid,
+        system=prompt.system,
+        user=prompt.user,
+        temperature=sampling.temperature,
+        top_p=sampling.top_p,
+        seed=sampling.seed,
+        max_tokens=sampling.max_tokens,
+    )
+
+
+def _classify(result: ChatResult) -> tuple[str, str | None]:
+    if result.finish_reason == FINISH_TRUNCATED:
+        return STATUS_TRUNCATED, f"finish_reason={FINISH_TRUNCATED!r}: output cut off by the length limit"
+    if result.finish_reason != FINISH_OK:
+        return STATUS_FAILED, f"unexpected finish_reason {result.finish_reason!r}"
+    if not result.text.strip():
+        return STATUS_FAILED, "empty output"
+    return STATUS_OK, None
+
+
+def _build_record(job: Job, result: ChatResult) -> dict[str, Any]:
+    status, reason = _classify(result)
+    checks: dict[str, Any] = {}
+    if status == STATUS_OK and job.checks is not None:
+        try:
+            checks = job.checks(result.text)
+        except LetterParseError as error:
+            status, reason = STATUS_FAILED, f"letter parse error: {error}"
+    return {
+        "request_id": job.request.request_id,
+        "stage": job.stage,
+        "story_key": job.story_key,
+        "donor_story_key": job.donor_story_key,
+        "lens": job.lens.value if job.lens else None,
+        "status": status,
+        "failure_reason": reason,
+        "checks": checks,
+        "result": asdict(result),
+    }
+
+
+def _check_result(stage_name: str, job: Job, result: ChatResult) -> None:
+    if result.request_id != job.request.request_id or result.request != job.request:
+        raise ValueError(f"{stage_name}: result {result.request_id!r} does not match its request")
+
+
+def run_stage(stage_name: str, jobs: list[Job], backend: Backend, store: ResultStore, summary: Summary) -> dict:
+    """Run every job not yet stored in one ``generate`` call; return all records by request id.
+
+    Args:
+        stage_name: Label used only for error messages.
+        jobs: The stage's jobs, across all stories.
+        backend: Model backend.
+        store: Result store (read for cached records, appended with new ones).
+        summary: Updated with one outcome per job.
+
+    Returns:
+        Record for every job, keyed by request id.
+
+    Raises:
+        ValueError: If a stored request differs from the one built now, or the backend
+            returns the wrong number of results, ids in the wrong order, or altered requests.
+    """
+    pending: list[Job] = []
+    for job in jobs:
+        stored = store.records.get(job.request.request_id)
+        if stored is None:
+            pending.append(job)
+            continue
+        if _request_from_dict(stored["result"]["request"]) != job.request:
+            raise ValueError(
+                f"stored request {job.request.request_id!r} differs from the one built now "
+                "(prompt or sampling changed?); use a new store_path"
+            )
+        summary.add(job.stage, "cached")
+    if pending:
+        requests = [job.request for job in pending]
+        try:
+            results = backend.generate(requests)
+        except BatchGenerationError as error:
+            # Save the requests that did finish, so a rerun does not pay for them again; then stop.
+            for job in pending:
+                completed = error.completed.get(job.request.request_id)
+                if completed is not None:
+                    _check_result(stage_name, job, completed)
+                    store.append(_build_record(job, completed))
+            raise
+        if len(results) != len(requests):
+            raise ValueError(f"{stage_name}: backend returned {len(results)} results for {len(requests)} requests")
+        for job, result in zip(pending, results, strict=True):
+            _check_result(stage_name, job, result)
+            store.append(_build_record(job, result))
+    pending_ids = {job.request.request_id for job in pending}
+    records = {job.request.request_id: store.records[job.request.request_id] for job in jobs}
+    for job in jobs:
+        record = records[job.request.request_id]
+        if record["status"] != STATUS_OK:
+            summary.add(job.stage, record["status"], f"{job.request.request_id}: {record['failure_reason']}")
+        elif job.request.request_id not in pending_ids:
+            continue  # cached ok records were already counted as "cached"
+        else:
+            summary.add(job.stage, STATUS_OK)
+    return records
+
+
+def seeded_derangement(keys: list[str], seed: int) -> dict[str, str]:
+    """Assign each key a different key, reproducibly from the seed.
+
+    The keys are sorted first, so the result depends only on the set of keys and the seed.
+
+    Args:
+        keys: Story keys (at least two, all distinct).
+        seed: Random seed.
+
+    Returns:
+        Mapping key -> donor key, a permutation with no fixed point.
+
+    Raises:
+        ValueError: On fewer than two keys or duplicate keys.
+    """
+    ordered = sorted(keys)
+    if len(set(ordered)) != len(ordered):
+        raise ValueError("story keys must be distinct")
+    if len(ordered) < 2:
+        raise ValueError("a derangement needs at least two stories")
+    rng = random.Random(seed)
+    for _ in range(MAX_DERANGEMENT_ATTEMPTS):
+        shuffled = ordered[:]
+        rng.shuffle(shuffled)
+        if all(own != donor for own, donor in zip(ordered, shuffled, strict=True)):
+            return dict(zip(ordered, shuffled, strict=True))
+    raise RuntimeError(f"no derangement found in {MAX_DERANGEMENT_ATTEMPTS} attempts")
+
+
+def _ok_text(records: dict, rid: str) -> str | None:
+    record = records.get(rid)
+    if record is None or record["status"] != STATUS_OK:
+        return None
+    return record["result"]["text"]
+
+
+def _editor_checks(lens: Lens, part_one: str, draft: str) -> Callable[[str], dict[str, Any]]:
+    def checks(text: str) -> dict[str, Any]:
+        letter = extract_letter(text)
+        headings = check_letter_headings(letter, lens)
+        story = part_one + PARAGRAPH_SEP + draft
+        return {
+            "letter": letter,
+            "letter_headings": {**asdict(headings), "ok": headings.ok},
+            "letter_quotations_in_story": [asdict(q) for q in check_quotations(letter, story)],
+            "letter_quotations_in_part_two": [asdict(q) for q in check_quotations(letter, draft)],
+            "all_quotations_in_story": [asdict(q) for q in check_quotations(text, story)],
+        }
+
+    return checks
+
+
+def _revision_checks(draft: str) -> Callable[[str], dict[str, Any]]:
+    def checks(text: str) -> dict[str, Any]:
+        return {"length": asdict(check_revision_length(draft, text))}
+
+    return checks
+
+
+def run_pipeline(
+    stories: list[Story], backend: Backend, config: PipelineConfig, store: ResultStore | None = None
+) -> Summary:
+    """Run all stages for one model over ``stories``.
+
+    Args:
+        stories: Stories to process (their keys must be distinct).
+        backend: Model backend.
+        config: Run config (model id, sampling, mismatched-letter settings).
+        store: Result store; opened from ``config.store_path`` if not given.
+
+    Returns:
+        Outcome counts per stage and the list of problems.
+    """
+    store = store if store is not None else ResultStore(config.store_path)
+    summary = Summary()
+    model, sampling = config.model, config.sampling
+    by_key = {story.key: story for story in stories}
+    if len(by_key) != len(stories):
+        raise ValueError("duplicate story keys in the run")
+
+    def rid(story: Story, stage: str, donor: str | None = None) -> str:
+        return request_id(story.key, model, stage, donor)
+
+    def skip(stage: str, story: Story, reason: str) -> None:
+        summary.add(stage, "skipped", f"{story.key}: {reason}")
+
+    # P0: continuation.
+    jobs = [
+        Job(
+            _make_request(
+                rid(story, STAGE_CONTINUATION),
+                continuation_prompt(story.part_one, word_count(story.human_part_two)),
+                sampling,
+            ),
+            STAGE_CONTINUATION,
+            story.key,
+        )
+        for story in stories
+    ]
+    records = run_stage(STAGE_CONTINUATION, jobs, backend, store, summary)
+    drafts = {s.key: t for s in stories if (t := _ok_text(records, rid(s, STAGE_CONTINUATION))) is not None}
+
+    # P1: author's note.
+    jobs = []
+    for story in stories:
+        if story.key not in drafts:
+            skip(STAGE_AUTHOR_NOTE, story, "no usable draft")
+            continue
+        prompt = author_note_prompt(story.part_one, drafts[story.key])
+        jobs.append(Job(_make_request(rid(story, STAGE_AUTHOR_NOTE), prompt, sampling), STAGE_AUTHOR_NOTE, story.key))
+    records = run_stage(STAGE_AUTHOR_NOTE, jobs, backend, store, summary)
+    notes = {s.key: t for s in stories if (t := _ok_text(records, rid(s, STAGE_AUTHOR_NOTE))) is not None}
+
+    # Editors: four lenses, one generate call.
+    jobs = []
+    for story in stories:
+        for lens in LENS_ORDER:
+            stage = EDITOR_STAGES[lens]
+            if story.key not in drafts:
+                skip(stage, story, "no usable draft")
+                continue
+            if lens is Lens.AUTHOR_NOTE and story.key not in notes:
+                skip(stage, story, "no usable author's note")
+                continue
+            draft = drafts[story.key]
+            note = notes[story.key] if lens is Lens.AUTHOR_NOTE else None
+            prompt = editor_prompt(lens, story.part_one, draft, note)
+            request = _make_request(rid(story, stage), prompt, sampling)
+            jobs.append(Job(request, stage, story.key, lens=lens, checks=_editor_checks(lens, story.part_one, draft)))
+    records = run_stage("editors", jobs, backend, store, summary)
+    letters: dict[tuple[str, Lens], str] = {}
+    for story in stories:
+        for lens in LENS_ORDER:
+            record = records.get(rid(story, EDITOR_STAGES[lens]))
+            if record is not None and record["status"] == STATUS_OK:
+                letters[(story.key, lens)] = record["checks"]["letter"]
+
+    # Revisions: R1, R2–R5 and (optionally) R2x–R5x, one generate call.
+    donors = seeded_derangement(list(by_key), config.derangement_seed) if config.mismatched_letters else {}
+    jobs = []
+    for story in stories:
+        stages = [STAGE_SELF_REVISION, *MATCHED_REVISION_STAGES.values()]
+        if config.mismatched_letters:
+            stages += list(MISMATCHED_REVISION_STAGES.values())
+        if story.key not in drafts:
+            for stage in stages:
+                skip(stage, story, "no usable draft")
+            continue
+        draft = drafts[story.key]
+        n_draft_words = word_count(draft)
+        checks = _revision_checks(draft)
+        if story.key in notes:
+            prompt = self_revision_prompt(story.part_one, draft, notes[story.key], n_draft_words)
+            request = _make_request(rid(story, STAGE_SELF_REVISION), prompt, sampling)
+            jobs.append(Job(request, STAGE_SELF_REVISION, story.key, checks=checks))
+        else:
+            skip(STAGE_SELF_REVISION, story, "no usable author's note")
+        for lens in LENS_ORDER:
+            letter_sources = [(MATCHED_REVISION_STAGES[lens], story.key, None)]
+            if config.mismatched_letters:
+                donor = donors[story.key]
+                letter_sources.append((MISMATCHED_REVISION_STAGES[lens], donor, donor))
+            for stage, letter_story, donor in letter_sources:
+                letter = letters.get((letter_story, lens))
+                if letter is None:
+                    skip(stage, story, f"no usable {lens.value} letter for {letter_story}")
+                    continue
+                prompt = letter_revision_prompt(story.part_one, draft, letter, n_draft_words)
+                request = _make_request(rid(story, stage, donor), prompt, sampling)
+                jobs.append(Job(request, stage, story.key, donor_story_key=donor, lens=lens, checks=checks))
+    run_stage("revisions", jobs, backend, store, summary)
+    return summary
+
+
+# ---------------------------------------------------------------------------- fake backend
+
+
+class FakeBackend:
+    """Deterministic backend for tests and dry runs. It never calls a model.
+
+    The output depends only on the request, so reruns give identical results.
+    """
+
+    def __init__(
+        self,
+        model: str,
+        truncate_ids: frozenset[str] = frozenset(),
+        no_letter_ids: frozenset[str] = frozenset(),
+        crash_on_stage: str | None = None,
+    ) -> None:
+        """Create the backend.
+
+        Args:
+            model: Model id written into every result.
+            truncate_ids: Request ids answered with ``finish_reason="length"``.
+            no_letter_ids: Editor request ids answered without a LETTER heading.
+            crash_on_stage: If a batch contains a request of this stage, raise RuntimeError.
+        """
+        self.model = model
+        self.truncate_ids = truncate_ids
+        self.no_letter_ids = no_letter_ids
+        self.crash_on_stage = crash_on_stage
+        self.calls: list[list[str]] = []
+
+    @staticmethod
+    def stage_of(request: ChatRequest) -> str:
+        """Return the stage part of a request id."""
+        return request.request_id.split(ID_SEPARATOR)[2]
+
+    @staticmethod
+    def _section(user: str, header: str) -> str:
+        """Text after ``header`` up to the next blank line."""
+        tail = user.split(header, 1)[1]
+        return tail.split("\n\n")[0].strip()
+
+    def _text(self, request: ChatRequest) -> str:
+        stage = self.stage_of(request)
+        if stage == STAGE_CONTINUATION:
+            return f"Draft for {request.request_id} went on. It ended quietly."
+        if stage == STAGE_AUTHOR_NOTE:
+            return "## What the story is about\nA fake story.\n## What I was trying to do\n1. a\n2. b\n3. c"
+        if stage.startswith("E_"):
+            draft = self._section(request.user, "PART TWO (draft):\n")
+            quote = " ".join(draft.split()[:4])
+            lens = Lens(stage.removeprefix("E_"))
+            headings = "\n".join(f"{heading}\nText «{quote}»." for heading in REQUIRED_LETTER_HEADINGS[lens])
+            if request.request_id in self.no_letter_ids:
+                return f"NOTES\nSome notes.\n{headings}"
+            return f"NOTES\nSome notes about «{quote}» and «not in the story».\n\nLETTER\n{headings}"
+        draft = self._section(request.user, "PART TWO (your draft):\n")
+        return f"{draft} Revised."
+
+    def generate(self, requests: list[ChatRequest]) -> list[ChatResult]:
+        """Return one deterministic result per request."""
+        self.calls.append([request.request_id for request in requests])
+        if self.crash_on_stage is not None and any(self.stage_of(r) == self.crash_on_stage for r in requests):
+            raise RuntimeError(f"simulated crash during stage {self.crash_on_stage}")
+        return [
+            ChatResult(
+                request_id=request.request_id,
+                model=self.model,
+                text=self._text(request),
+                reasoning=None,
+                finish_reason=FINISH_TRUNCATED if request.request_id in self.truncate_ids else FINISH_OK,
+                prompt_tokens=word_count((request.system or "") + " " + request.user),
+                completion_tokens=word_count(self._text(request)),
+                request=request,
+                backend="fake",
+            )
+            for request in requests
+        ]
+
+
+# ---------------------------------------------------------------------------- CLI
+
+
+def select_stories(stories: list[Story], split: str | None, first_n: int | None, keys: list[str] | None) -> list:
+    """Pick the run's stories: the first N of one split, or an explicit list of keys.
+
+    Raises:
+        ValueError: If both or neither selection is given, or a key is unknown.
+    """
+    if (keys is not None) == (split is not None):
+        raise ValueError("give either --split (with optional --first-n) or --story-keys, not both")
+    if keys is not None:
+        by_key = {story.key: story for story in stories}
+        unknown = [key for key in keys if key not in by_key]
+        if unknown:
+            raise ValueError(f"unknown story keys: {unknown}")
+        return [by_key[key] for key in keys]
+    chosen = [story for story in stories if story.key.startswith(f"{split}/")]
+    return chosen if first_n is None else chosen[:first_n]
+
+
+def main(argv: list[str] | None = None) -> int:
+    """CLI entry point. Returns a non-zero exit code if any job was truncated, failed or skipped."""
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--config", type=Path, required=True, help="TOML run config")
+    parser.add_argument("--split", choices=TMAS_SPLITS, help="take stories from this TMAS split")
+    parser.add_argument("--first-n", type=int, help="only the first N stories of --split")
+    parser.add_argument("--story-keys", help="comma-separated story keys, e.g. test/example_000,test/example_004")
+    parser.add_argument("--data-dir", type=Path, default=DEFAULT_DATA_DIR)
+    args = parser.parse_args(argv)
+    if args.first_n is not None and args.split is None:
+        parser.error("--first-n needs --split")
+
+    config = load_config(args.config)
+    keys = args.story_keys.split(",") if args.story_keys else None
+    stories = select_stories(
+        load_tmas(
+            target_word_fraction=config.target_word_fraction,
+            paragraph_window=config.paragraph_window,
+            data_dir=args.data_dir,
+        ),
+        args.split,
+        args.first_n,
+        keys,
+    )
+    print(f"model={config.model} stories={len(stories)} store={config.store_path}", flush=True)
+    summary = run_pipeline(stories, make_backend(config), config)
+    print(summary.render(), flush=True)
+    return EXIT_FAILURES if summary.n_problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
