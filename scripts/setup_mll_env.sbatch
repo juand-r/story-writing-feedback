@@ -1,0 +1,58 @@
+#!/bin/bash
+# Build this project's Python environment on mll (vLLM for Gemma-4-31B-it).
+#
+# CPU-only: installs packages and checks imports; no GPU is needed or used.
+# Run from the project copy on mll:
+#   cd /datastor2/jdr/Projects/story-writing-feedback && sbatch scripts/setup_mll_env.sbatch
+#
+# Versions (chosen 2026-11-17):
+#   vllm 0.19.1  - has the Gemma4ForConditionalGeneration model code; pins torch 2.10.0,
+#                  the torch already used on mll's GPUs by analytic-combinatorics-llm.
+#   transformers 5.5.4 - Gemma-4-31B-it's config.json names transformers 5.5.0.dev0;
+#                  the vLLM in the other mll env had 4.57.6, which has no Gemma-4 config.
+# The environment is refused if it already exists, so a rerun never overwrites it.
+#SBATCH --job-name=swf-setup-env
+#SBATCH --partition=allnodes
+#SBATCH --cpus-per-task=8
+#SBATCH --mem=32G
+#SBATCH --time=01:00:00
+#SBATCH --output=/datastor2/jdr/Projects/story-writing-feedback/logs/setup_mll_env_%j.log
+set -euo pipefail
+PROJECT=/datastor2/jdr/Projects/story-writing-feedback
+source "$PROJECT/scripts/mll_env.sh"
+
+PYTHON=/datastor2/jdr/miniforge3/bin/python3.13
+ENV="$PROJECT/.venv-mll"
+VLLM_VERSION=0.19.1
+TRANSFORMERS_VERSION=5.5.4
+GEMMA_SNAPSHOT=/datastor2/jdr/.cache/huggingface/hub/models--google--gemma-4-31B-it/snapshots/518276fb130dc81caf9a4f772e65e63ef2526493
+
+echo "host=$(hostname) start=$(date -u +%FT%TZ)"
+if [ -e "$ENV" ]; then
+  echo "FATAL: $ENV already exists; move it aside before rebuilding" >&2
+  exit 1
+fi
+
+"$PYTHON" -m venv "$ENV"
+"$ENV/bin/pip" install --quiet "vllm==$VLLM_VERSION" "transformers==$TRANSFORMERS_VERSION"
+# Pipeline client libraries, same pins as requirements.txt.
+"$ENV/bin/pip" install --quiet "openai==3.54.0" "anthropic==2.10.0" "pytest==9.2.0"
+"$ENV/bin/pip" check
+
+"$ENV/bin/python" - <<EOF
+import torch, transformers, vllm
+from transformers import AutoConfig
+from vllm.model_executor.models.registry import ModelRegistry
+print("python", __import__("sys").version.split()[0])
+print("vllm", vllm.__version__, "| transformers", transformers.__version__)
+print("torch", torch.__version__, "| built for CUDA", torch.version.cuda)
+archs = set(ModelRegistry.get_supported_archs())
+for arch in ("Gemma4ForConditionalGeneration", "LlamaForCausalLM", "Qwen3_5ForConditionalGeneration"):
+    print(arch, "supported:", arch in archs)
+assert "Gemma4ForConditionalGeneration" in archs, "vLLM lacks Gemma-4"
+cfg = AutoConfig.from_pretrained("$GEMMA_SNAPSHOT", local_files_only=True)
+print("Gemma-4 config loads:", type(cfg).__name__)
+EOF
+
+"$ENV/bin/pip" freeze > "$PROJECT/logs/pip-freeze-mll.txt"
+echo "OK end=$(date -u +%FT%TZ); freeze in logs/pip-freeze-mll.txt"
