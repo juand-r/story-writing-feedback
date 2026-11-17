@@ -22,8 +22,10 @@ This is the shared plan for building the pipeline. Design source:
    flattening measures (thematic motion, affect, style diversity), plus
    other scores later.
 
-Optional condition (flag, off by default, not yet approved): a *mismatched
-letter*: the author revises with a letter written about a different story.
+Control (approved by JD 2026-11-17, on by default): a *mismatched letter*.
+For each story and editor type, the author also revises with a letter of the
+same type, by the same model, about a different story (R2x–R5x). Full design:
+`docs/framework.md`.
 
 ## Models (approved 2026-11-17)
 
