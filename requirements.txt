@@ -11,3 +11,6 @@ transformers==5.23.0
 sentence-transformers==6.3.0
 scipy==1.18.1
 scikit-learn==1.9.1
+# Model backends (swf/backends)
+openai==3.54.0
+anthropic==2.10.0
