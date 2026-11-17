@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="900" viewBox="0 0 1100 900" font-family="Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="925" viewBox="0 0 1100 925" font-family="Helvetica, Arial, sans-serif">
   <defs>
     <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M0,0 L10,5 L0,10 z" fill="#555"/>
@@ -20,7 +20,12 @@
       .lnd  { stroke:#999; stroke-width:1.5; fill:none; stroke-dasharray:6 4; marker-end:url(#arrg); }
     </style>
   </defs>
-  <rect width="1100" height="900" fill="#fff"/>
+  <rect width="1100" height="925" fill="#fff"/>
+  <!-- key -->
+  <text x="20" y="34" font-size="15" font-weight="bold" fill="#8a3b00">M = the model being tested</text>
+  <text x="20" y="54" font-size="13" fill="#444">One run per model (Opus 5.5, GPT-5.5,</text>
+  <text x="20" y="71" font-size="13" fill="#444">Qwen3.8, Gemma-4, Llama-3.1). Within a</text>
+  <text x="20" y="88" font-size="13" fill="#444">run, M is the author AND the editors.</text>
 
   <!-- Story and split -->
   <rect class="grey" x="330" y="20" width="340" height="46" rx="10"/>
@@ -37,19 +42,20 @@
   <!-- 1. GENERATE -->
   <rect x="20" y="195" width="965" height="115" rx="12" fill="#e8f0fb" stroke="#9db7e0"/>
   <text class="band" x="36" y="220">1. GENERATE</text>
+  <text class="note" x="160" y="220">M, as the author</text>
   <rect class="box" x="230" y="232" width="300" height="60" rx="10"/>
   <text class="tb" x="380" y="257">Draft D</text>
-  <text class="ts" x="380" y="278">the model writes Part Two (P0)</text>
+  <text class="ts" x="380" y="278">M writes Part Two (P0)</text>
   <rect class="box" x="640" y="232" width="300" height="60" rx="10"/>
   <text class="tb" x="790" y="257">Author's note N</text>
-  <text class="ts" x="790" y="278">the model describes its draft (P1)</text>
+  <text class="ts" x="790" y="278">M describes its draft (P1)</text>
   <path class="ln" d="M380,166 L380,230"/>
   <path class="ln" d="M530,262 L638,262"/>
 
   <!-- 2. EDIT -->
   <rect x="20" y="335" width="965" height="215" rx="12" fill="#fdf1df" stroke="#e3bb7a"/>
   <text class="band" x="36" y="360">2. EDIT</text>
-  <text class="note" x="400" y="360">the same model plays four editors; each reads Part One + D</text>
+  <text class="note" x="400" y="360">M plays four editors; each reads Part One + D</text>
   <!-- bus from D to the four editors -->
   <path d="M380,292 L380,378" stroke="#555" stroke-width="1.5" fill="none"/>
   <path d="M140,378 L860,378" stroke="#555" stroke-width="1.5" fill="none"/>
@@ -85,7 +91,7 @@
   <rect x="20" y="575" width="760" height="0" fill="none"/>
   <rect x="20" y="630" width="965" height="140" rx="12" fill="#e6f4ea" stroke="#8cc59c"/>
   <text class="band" x="36" y="655">3. REVISE</text>
-  <text class="note" x="128" y="655">the same model rewrites its draft D</text>
+  <text class="note" x="128" y="655">M (the author) rewrites its own draft D</text>
   <rect class="box" x="45"  y="672" width="190" height="80" rx="10"/>
   <text class="tb" x="140" y="696">R1</text>
   <text class="ts" x="140" y="716">no letter;</text>
@@ -103,7 +109,7 @@
   <text class="tl" x="860" y="716">a generic letter</text>
   <text class="tl" x="860" y="733">(P4)</text>
   <!-- letters to revisions -->
-  <path class="ln" d="M440,540 L390,670"/>
+  <path class="ln" d="M450,540 L415,670"/>
   <path class="ln" d="M560,540 L610,670"/>
   <text class="note" x="600" y="600">swapped between stories</text>
   <path class="lnd" d="M870,615 L865,670"/>
@@ -113,8 +119,9 @@
   <path class="ln" d="M380,752 L400,808"/>
   <path class="ln" d="M620,752 L600,808"/>
   <path class="lnd" d="M860,752 L780,808"/>
-  <path class="lnd" d="M1050,166 L1050,845 L862,845"/>
-  <rect x="140" y="810" width="720" height="70" rx="12" fill="#f3e8f8" stroke="#b28ac8" stroke-width="1.3"/>
+  <path class="lnd" d="M1050,166 L1050,856 L862,856"/>
+  <rect x="140" y="810" width="720" height="92" rx="12" fill="#f3e8f8" stroke="#b28ac8" stroke-width="1.3"/>
   <text class="tb" x="500" y="836">4. MEASURE: flattening scores (thematic motion, affect, style)</text>
   <text class="ts" x="500" y="860">for Human Part Two, D, R1, R2–R5, R2x–R5x  (R2g–R5g later)</text>
+  <text class="ts" x="500" y="884">scored by separate models (embeddings, emotion classifier), never by M</text>
 </svg>
