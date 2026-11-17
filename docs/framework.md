@@ -196,7 +196,10 @@ target.
    OLMo continuations (Appendix B).
    Same for editing and revising? Some API reasoning models reject these
    settings.
-3. Thinking/reasoning on or off for models that support it.
+3. ~~Thinking on or off~~ Decided by JD 2026-11-17: thinking OFF for the open
+   models (Qwen3.8 and Gemma-4 via `chat_template_kwargs: {enable_thinking: false}`;
+   Llama-3.1 has no thinking mode). May be tried on later. Claude Opus 5.5 cannot
+   turn thinking off (the API rejects it); GPT-5.5 setting still open.
 4. P1 (author's note) says "the story below" but contains no story; is it a
    second turn in the same conversation as P0?
 5. Judge model.
