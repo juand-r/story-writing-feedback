@@ -128,9 +128,38 @@ so the author model may notice the mismatch and ignore the letter. We record
 how often each mismatched revision changes the draft at all (edit distance
 from D), so we can tell "ignored the letter" apart from "followed it".
 
-### 4.4 Calls per story per model
+### 4.4 Control: generic letter (approved by JD 2026-11-17; run later)
+
+Not part of the first runs. JD: add it to the plan, run it after the other
+experiments.
+
+| Revision | Input to the author | Prompt |
+|---|---|---|
+| R2g–R5g | A vague letter of the same editor type, identical for every story and every model | P4 |
+
+How the four generic letters are made: after the test run, read the real
+letters of each editor type, note the critiques that recur, and write one
+letter per type in the same format that repeats those critiques in general
+terms and says nothing specific to any story. "What to keep" and each
+revision's "Where:" become general ("the passages that are working",
+GLOBAL); the author's-aims letter marks all three aims NOT YET. Written by
+hand (not by a model, so no story-specific detail leaks in), approved by JD,
+and committed before it is used.
+
+How to read it, together with the other conditions:
+- matched letter vs. generic letter: does advice specific to this story help
+  more than vague advice?
+- mismatched letter vs. generic letter: does specific but wrong advice help,
+  hurt, or get ignored?
+- generic letter vs. R1: does any outside critique help? (The generic letter
+  uses the same revision prompt, P4, as the real letters; R1 uses P3.)
+
+This adds 4 revisions per story per model when it runs.
+
+### 4.5 Calls per story per model
 
 2 (draft, note) + 4 (editors) + 1 (R1) + 4 (R2–R5) + 4 (R2x–R5x) = **15 calls**.
+The generic-letter control, when it runs, adds 4 more (19 in total).
 The mismatched revisions reuse existing letters, so the control adds no editor
 calls.
 
@@ -188,6 +217,8 @@ target.
    model) through every stage; read every output.
 4. **Full run:** all models on a story set to be chosen (TMAS test split, 55
    stories, is the natural first set).
+5. **Later:** the generic-letter control (section 4.4), after the other
+   experiments.
 
 ## 8. Open decisions
 
