@@ -34,24 +34,26 @@ file hashes pinned in `docs/data.lock`.
 Story length in words (all 230): minimum 547, 25th percentile 1,031, median
 1,399, 75th percentile 1,893, maximum 2,812.
 
-**Split into Part One and Part Two.** Part One is the first fraction of the
-story's *sentences* (Li et al. split by sentences); Part Two is the rest and is
-the matched human continuation. The model writes its own Part Two to the same
-length as the human one.
+**Split into Part One and Part Two (decided by JD 2026-11-17).** Part One is
+about the first 40% of the story's words; Part Two is the rest and is the
+matched human continuation. The model writes its own Part Two to the same
+length as the human one. The cut never falls inside a sentence:
 
-Approximate Part sizes at the median story (word-based estimate; the code
-splits on sentence boundaries, so exact numbers will differ slightly):
+1. In every TMAS story each paragraph is one line. Cut at the paragraph break
+   closest to 40% of the words, if one lies between 35% and 45%. A paragraph
+   break counts only if the paragraph before it ends a sentence and the next
+   line is not just a punctuation mark (a few stories have lines holding only
+   a quotation mark or an ellipsis).
+2. Otherwise, cut at the sentence break closest to 40%.
 
-| Part One fraction | Part One (median) | Part Two (median) | Part Two (shortest story) | Part Two (longest story) |
-|---|---|---|---|---|
-| 0.4 | 560 | 839 | 328 | 1,687 |
-| 0.5 | 700 | 700 | 274 | 1,406 |
-| 0.6 | 839 | 560 | 219 | 1,125 |
+The nearest paragraph break is within 5 percentage points of 40% in 226 of the
+230 stories, so almost all cuts fall at paragraph breaks. Each story records
+which kind of cut it got and the actual share of words in Part One.
 
-**OPEN — split fraction.** Recommendation: 0.4, as in the brainstorm. It gives
-the model the most text to write and revise, and it is one of the four cut
-points Li et al. used (40/60/80/90%), so our draft-stage numbers are
-comparable with theirs.
+Part sizes at a 40% cut (word-based): for the median story, Part One is about
+560 words and Part Two about 840; Part Two ranges from about 330 words (shortest
+story) to about 1,690 (longest). Li et al. cut at 40% of sentences, so our
+draft-stage numbers are close to, but not exactly, their 40% condition.
 
 The TMAS writing prompt (`inputs`) is kept as metadata and is not shown to the
 model, because P0 (verbatim from Li et al.) contains only the story so far.
@@ -186,7 +188,7 @@ target.
 
 ## 8. Open decisions
 
-1. Part One fraction (recommend 0.4).
+1. ~~Part One fraction~~ Decided: 40%, cut at a paragraph or sentence break (section 2).
 2. Sampling settings. Li et al. used temperature 1.2, top-p 0.95 for their
    OLMo continuations (Appendix B).
    Same for editing and revising? Some API reasoning models reject these
