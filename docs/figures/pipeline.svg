@@ -1,0 +1,120 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="900" viewBox="0 0 1100 900" font-family="Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#555"/>
+    </marker>
+    <marker id="arrg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#999"/>
+    </marker>
+    <style>
+      .box  { fill:#fff; stroke:#555; stroke-width:1.3; }
+      .grey { fill:#eee; stroke:#555; stroke-width:1.3; }
+      .later{ fill:#f5f5f5; stroke:#999; stroke-width:1.3; stroke-dasharray:6 4; }
+      .t    { font-size:15px; fill:#111; text-anchor:middle; }
+      .tb   { font-size:15px; fill:#111; text-anchor:middle; font-weight:bold; }
+      .ts   { font-size:13px; fill:#444; text-anchor:middle; }
+      .tl   { font-size:13px; fill:#888; text-anchor:middle; }
+      .band { font-size:17px; font-weight:bold; fill:#222; }
+      .note { font-size:13px; fill:#444; }
+      .ln   { stroke:#555; stroke-width:1.5; fill:none; marker-end:url(#arr); }
+      .lnd  { stroke:#999; stroke-width:1.5; fill:none; stroke-dasharray:6 4; marker-end:url(#arrg); }
+    </style>
+  </defs>
+  <rect width="1100" height="900" fill="#fff"/>
+
+  <!-- Story and split -->
+  <rect class="grey" x="330" y="20" width="340" height="46" rx="10"/>
+  <text class="tb" x="500" y="49">Human-written story (Tell Me A Story)</text>
+  <rect class="grey" x="230" y="110" width="300" height="56" rx="10"/>
+  <text class="tb" x="380" y="134">Part One</text>
+  <text class="ts" x="380" y="154">about the first 40% of the words</text>
+  <rect class="grey" x="850" y="110" width="220" height="56" rx="10"/>
+  <text class="tb" x="960" y="134">Human Part Two</text>
+  <text class="ts" x="960" y="154">never shown to the model</text>
+  <path class="ln" d="M440,66 L390,108"/>
+  <path class="ln" d="M600,66 L940,108"/>
+
+  <!-- 1. GENERATE -->
+  <rect x="20" y="195" width="965" height="115" rx="12" fill="#e8f0fb" stroke="#9db7e0"/>
+  <text class="band" x="36" y="220">1. GENERATE</text>
+  <rect class="box" x="230" y="232" width="300" height="60" rx="10"/>
+  <text class="tb" x="380" y="257">Draft D</text>
+  <text class="ts" x="380" y="278">the model writes Part Two (P0)</text>
+  <rect class="box" x="640" y="232" width="300" height="60" rx="10"/>
+  <text class="tb" x="790" y="257">Author's note N</text>
+  <text class="ts" x="790" y="278">the model describes its draft (P1)</text>
+  <path class="ln" d="M380,166 L380,230"/>
+  <path class="ln" d="M530,262 L638,262"/>
+
+  <!-- 2. EDIT -->
+  <rect x="20" y="335" width="965" height="215" rx="12" fill="#fdf1df" stroke="#e3bb7a"/>
+  <text class="band" x="36" y="360">2. EDIT</text>
+  <text class="note" x="400" y="360">the same model plays four editors; each reads Part One + D</text>
+  <!-- bus from D to the four editors -->
+  <path d="M380,292 L380,378" stroke="#555" stroke-width="1.5" fill="none"/>
+  <path d="M140,378 L860,378" stroke="#555" stroke-width="1.5" fill="none"/>
+  <path class="ln" d="M140,378 L140,392"/>
+  <path class="ln" d="M380,378 L380,392"/>
+  <path class="ln" d="M620,378 L620,392"/>
+  <path class="ln" d="M860,378 L860,392"/>
+  <rect class="box" x="45"  y="394" width="190" height="54" rx="10"/>
+  <text class="t" x="140" y="426">Craft editor</text>
+  <rect class="box" x="285" y="394" width="190" height="54" rx="10"/>
+  <text class="t" x="380" y="426">Creativity editor</text>
+  <rect class="box" x="525" y="394" width="190" height="54" rx="10"/>
+  <text class="t" x="620" y="426">Meaning editor</text>
+  <rect class="box" x="765" y="394" width="190" height="54" rx="10"/>
+  <text class="t" x="860" y="417">Author's-aims editor</text>
+  <text class="ts" x="860" y="437">also reads note N</text>
+  <path class="lnd" d="M940,292 L940,392"/>
+  <!-- editors to letters -->
+  <path class="ln" d="M140,448 L300,488"/>
+  <path class="ln" d="M380,448 L420,488"/>
+  <path class="ln" d="M620,448 L580,488"/>
+  <path class="ln" d="M860,448 L700,488"/>
+  <rect class="box" x="240" y="490" width="520" height="50" rx="10"/>
+  <text class="tb" x="500" y="512">Four letters L2, L3, L4, L5</text>
+  <text class="ts" x="500" y="530">only the letters (not the editors' private notes) reach the author</text>
+
+  <!-- generic letters (later) -->
+  <rect class="later" x="790" y="565" width="190" height="50" rx="10"/>
+  <text class="tl" x="885" y="586">Generic letters G2–G5</text>
+  <text class="tl" x="885" y="604">written by hand, later</text>
+
+  <!-- 3. REVISE -->
+  <rect x="20" y="575" width="760" height="0" fill="none"/>
+  <rect x="20" y="630" width="965" height="140" rx="12" fill="#e6f4ea" stroke="#8cc59c"/>
+  <text class="band" x="36" y="655">3. REVISE</text>
+  <text class="note" x="128" y="655">the same model rewrites its draft D</text>
+  <rect class="box" x="45"  y="672" width="190" height="80" rx="10"/>
+  <text class="tb" x="140" y="696">R1</text>
+  <text class="ts" x="140" y="716">no letter;</text>
+  <text class="ts" x="140" y="733">rereads its own note N (P3)</text>
+  <rect class="box" x="285" y="672" width="190" height="80" rx="10"/>
+  <text class="tb" x="380" y="696">R2–R5</text>
+  <text class="ts" x="380" y="716">the letter about</text>
+  <text class="ts" x="380" y="733">THIS story (P4)</text>
+  <rect class="box" x="525" y="672" width="190" height="80" rx="10"/>
+  <text class="tb" x="620" y="696">R2x–R5x (control)</text>
+  <text class="ts" x="620" y="716">a letter about a</text>
+  <text class="ts" x="620" y="733">DIFFERENT story (P4)</text>
+  <rect class="later" x="765" y="672" width="190" height="80" rx="10"/>
+  <text class="tl" x="860" y="696" font-weight="bold">R2g–R5g (control, later)</text>
+  <text class="tl" x="860" y="716">a generic letter</text>
+  <text class="tl" x="860" y="733">(P4)</text>
+  <!-- letters to revisions -->
+  <path class="ln" d="M440,540 L390,670"/>
+  <path class="ln" d="M560,540 L610,670"/>
+  <text class="note" x="600" y="600">swapped between stories</text>
+  <path class="lnd" d="M870,615 L865,670"/>
+
+  <!-- 4. MEASURE -->
+  <path class="ln" d="M140,752 L220,808"/>
+  <path class="ln" d="M380,752 L400,808"/>
+  <path class="ln" d="M620,752 L600,808"/>
+  <path class="lnd" d="M860,752 L780,808"/>
+  <path class="lnd" d="M1050,166 L1050,845 L862,845"/>
+  <rect x="140" y="810" width="720" height="70" rx="12" fill="#f3e8f8" stroke="#b28ac8" stroke-width="1.3"/>
+  <text class="tb" x="500" y="836">4. MEASURE: flattening scores (thematic motion, affect, style)</text>
+  <text class="ts" x="500" y="860">for Human Part Two, D, R1, R2–R5, R2x–R5x  (R2g–R5g later)</text>
+</svg>

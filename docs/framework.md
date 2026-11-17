@@ -84,6 +84,10 @@ model's stories) was proposed and is deferred until the main design runs.
 
 ## 4. Conditions
 
+![Pipeline for one story and one model](figures/pipeline.png)
+
+*Source: `figures/pipeline.svg` (hand-drawn; PNG rendered from it with headless Chromium).*
+
 For each story and each model:
 
 ### 4.1 Generate
