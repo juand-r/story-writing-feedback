@@ -64,7 +64,7 @@ The same model writes the draft, plays all four editors, and revises.
 |---|---|---|---|
 | Claude Opus 5.5 | closed | 2,051 | Anthropic API |
 | GPT-5.5 | closed | 1,845 | OpenAI API |
-| Hemmingway-1 (Altworld; fine-tune of Qwen3.8-27B; 26.9B parameters, 54.7 GB) | open | 1,907 | **OPEN** — Spark or mll |
+| Hemmingway-1 (Altworld; fine-tune of Qwen3.8-27B; 26.9B parameters, 54.7 GB) | open | 1,907 | **On hold** (JD 2026-11-17): not downloaded; added after the other models have run |
 | Qwen3.8-27B | open | 1,671 | Spark (downloading, revision `37561816`) |
 | Gemma-4-31B-it | open | 1,369 | mll (already downloaded) |
 | Llama-3.1-8B-Instruct | open | 711 | Spark and mll (already downloaded) |
@@ -195,7 +195,7 @@ target.
 4. P1 (author's note) says "the story below" but contains no story; is it a
    second turn in the same conversation as P0?
 5. Judge model.
-6. Where Hemmingway-1 runs.
+6. Where Hemmingway-1 runs (on hold until the other models have run).
 
 ## 9. Known limitations
 
