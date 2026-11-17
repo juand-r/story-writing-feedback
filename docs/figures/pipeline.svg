@@ -55,7 +55,7 @@
   <!-- 2. EDIT -->
   <rect x="20" y="335" width="965" height="215" rx="12" fill="#fdf1df" stroke="#e3bb7a"/>
   <text class="band" x="36" y="360">2. EDIT</text>
-  <text class="note" x="400" y="360">M plays four editors; each reads Part One + D</text>
+  <text class="note" x="400" y="360">M plays four editors; all read Part One + D; only the last also reads N</text>
   <!-- bus from D to the four editors -->
   <path d="M380,292 L380,378" stroke="#555" stroke-width="1.5" fill="none"/>
   <path d="M140,378 L860,378" stroke="#555" stroke-width="1.5" fill="none"/>
@@ -64,14 +64,17 @@
   <path class="ln" d="M620,378 L620,392"/>
   <path class="ln" d="M860,378 L860,392"/>
   <rect class="box" x="45"  y="394" width="190" height="54" rx="10"/>
-  <text class="t" x="140" y="426">Craft editor</text>
+  <text class="t" x="140" y="417">Craft editor</text>
+  <text class="ts" x="140" y="437">does NOT see note N</text>
   <rect class="box" x="285" y="394" width="190" height="54" rx="10"/>
-  <text class="t" x="380" y="426">Creativity editor</text>
+  <text class="t" x="380" y="417">Creativity editor</text>
+  <text class="ts" x="380" y="437">does NOT see note N</text>
   <rect class="box" x="525" y="394" width="190" height="54" rx="10"/>
-  <text class="t" x="620" y="426">Meaning editor</text>
+  <text class="t" x="620" y="417">Meaning editor</text>
+  <text class="ts" x="620" y="437">does NOT see note N</text>
   <rect class="box" x="765" y="394" width="190" height="54" rx="10"/>
   <text class="t" x="860" y="417">Author's-aims editor</text>
-  <text class="ts" x="860" y="437">also reads note N</text>
+  <text class="ts" x="860" y="437" font-weight="bold">also reads note N</text>
   <path class="lnd" d="M940,292 L940,392"/>
   <!-- editors to letters -->
   <path class="ln" d="M140,448 L300,488"/>
