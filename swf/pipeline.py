@@ -9,7 +9,8 @@ Stages, in order (each is one ``backend.generate`` call over all stories):
    editor letter, in the lens order above) and, when ``mismatched_letters`` is on,
    ``R2x``–``R5x``: P4 with the same lens's letter written by the same model for a
    *different* story (the donor). Each story has one donor for all four lenses, chosen
-   by a seeded derangement of the run's story keys.
+   by sampling without replacement, excluding the story itself and, if a group file is
+   given, its whole group (see ``swf.donors``).
 
 Every ChatResult is appended to a JSONL store as soon as its stage returns. A rerun
 skips request ids already stored, after checking that the stored request is identical
@@ -24,7 +25,6 @@ import dataclasses
 import importlib
 import json
 import os
-import random
 import sys
 import tomllib
 from collections import Counter
@@ -35,6 +35,7 @@ from typing import Any, Protocol
 
 from swf.backends.base import BatchGenerationError
 from swf.data import DEFAULT_DATA_DIR, PARAGRAPH_SEP, TMAS_SPLITS, load_tmas
+from swf.donors import assign_donors, load_groups
 from swf.parse import (
     REQUIRED_LETTER_HEADINGS,
     LetterParseError,
@@ -92,7 +93,6 @@ STATUS_OK = "ok"
 STATUS_TRUNCATED = "truncated"
 STATUS_FAILED = "failed"
 
-MAX_DERANGEMENT_ATTEMPTS = 10_000  # a random permutation is a derangement with probability ~1/e
 EXIT_FAILURES = 1
 
 
@@ -127,12 +127,15 @@ class PipelineConfig:
     paragraph_window: float  # largest distance from the target for a cut at a paragraph break
     sampling: SamplingConfig
     mismatched_letters: bool
-    derangement_seed: int
+    donor_seed: int
     backend_factory: str  # "module.path:callable"; called as callable(model, **backend_args)
     backend_args: dict[str, Any] = field(default_factory=dict)
     # Give the craft, creativity and meaning editors the author's note too (the
     # author's-aims editor always gets it). Off by default (JD 2026-11-17).
     editors_see_author_note: bool = False
+    # CSV (story_key, prompt_group): a story never gets mismatched letters from its own
+    # group. None = only the story itself is excluded. See swf/donors.py.
+    donor_groups_path: Path | None = None
 
 
 _TOP_LEVEL_KEYS = {
@@ -141,9 +144,9 @@ _TOP_LEVEL_KEYS = {
     "target_word_fraction",
     "paragraph_window",
     "mismatched_letters",
-    "derangement_seed",
+    "donor_seed",
 }
-_OPTIONAL_TOP_LEVEL_KEYS = {"editors_see_author_note"}
+_OPTIONAL_TOP_LEVEL_KEYS = {"editors_see_author_note", "donor_groups_path"}
 _SAMPLING_KEYS = {"temperature", "top_p", "seed", "max_tokens"}
 _BACKEND_KEYS = {"factory", "args"}
 
@@ -159,10 +162,10 @@ def load_config(path: Path) -> PipelineConfig:
     """Read a run config from TOML. Unknown or missing keys are errors.
 
     Required: ``model``, ``store_path``, ``target_word_fraction``, ``paragraph_window``, ``mismatched_letters``,
-    ``derangement_seed``, ``[sampling]`` with ``temperature`` and ``top_p``, and
+    ``donor_seed``, ``[sampling]`` with ``temperature`` and ``top_p``, and
     ``[backend]`` with ``factory``. Optional: ``sampling.seed``, ``sampling.max_tokens``
     (omit for the model's full output limit), ``[backend.args]``,
-    ``editors_see_author_note`` (default false).
+    ``editors_see_author_note`` (default false), ``donor_groups_path`` (default none).
 
     Args:
         path: TOML file.
@@ -190,10 +193,11 @@ def load_config(path: Path) -> PipelineConfig:
         paragraph_window=float(raw["paragraph_window"]),
         sampling=SamplingConfig(**raw["sampling"]),
         mismatched_letters=bool(raw["mismatched_letters"]),
-        derangement_seed=int(raw["derangement_seed"]),
+        donor_seed=int(raw["donor_seed"]),
         backend_factory=raw["backend"]["factory"],
         backend_args=dict(raw["backend"].get("args", {})),
         editors_see_author_note=bool(raw.get("editors_see_author_note", False)),
+        donor_groups_path=Path(raw["donor_groups_path"]) if "donor_groups_path" in raw else None,
     )
 
 
@@ -414,35 +418,6 @@ def run_stage(stage_name: str, jobs: list[Job], backend: Backend, store: ResultS
     return records
 
 
-def seeded_derangement(keys: list[str], seed: int) -> dict[str, str]:
-    """Assign each key a different key, reproducibly from the seed.
-
-    The keys are sorted first, so the result depends only on the set of keys and the seed.
-
-    Args:
-        keys: Story keys (at least two, all distinct).
-        seed: Random seed.
-
-    Returns:
-        Mapping key -> donor key, a permutation with no fixed point.
-
-    Raises:
-        ValueError: On fewer than two keys or duplicate keys.
-    """
-    ordered = sorted(keys)
-    if len(set(ordered)) != len(ordered):
-        raise ValueError("story keys must be distinct")
-    if len(ordered) < 2:
-        raise ValueError("a derangement needs at least two stories")
-    rng = random.Random(seed)
-    for _ in range(MAX_DERANGEMENT_ATTEMPTS):
-        shuffled = ordered[:]
-        rng.shuffle(shuffled)
-        if all(own != donor for own, donor in zip(ordered, shuffled, strict=True)):
-            return dict(zip(ordered, shuffled, strict=True))
-    raise RuntimeError(f"no derangement found in {MAX_DERANGEMENT_ATTEMPTS} attempts")
-
-
 def _ok_text(records: dict, rid: str) -> str | None:
     record = records.get(rid)
     if record is None or record["status"] != STATUS_OK:
@@ -555,7 +530,10 @@ def run_pipeline(
                 letters[(story.key, lens)] = record["checks"]["letter"]
 
     # Revisions: R1, R2–R5 and (optionally) R2x–R5x, one generate call.
-    donors = seeded_derangement(list(by_key), config.derangement_seed) if config.mismatched_letters else {}
+    donors: dict[str, str] = {}
+    if config.mismatched_letters:
+        groups = load_groups(config.donor_groups_path) if config.donor_groups_path else None
+        donors = assign_donors(list(by_key), config.donor_seed, groups)
     jobs = []
     for story in stories:
         stages = [STAGE_SELF_REVISION, *matched_stages.values()]

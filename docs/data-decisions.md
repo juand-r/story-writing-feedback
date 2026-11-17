@@ -87,3 +87,41 @@ editor, P2.4, sees the note). Turn it on with the command-line flag
   their letters get a `+note` suffix (e.g. `E_craft+note`, `R2+note`, `R2x+note`).
   Drafts, author's notes, R1, the author's-aims editor and R5/R5x keep their names,
   so both conditions can share one store and are compared on the same drafts.
+
+## 2026-11-17 — donors for the mismatched-letter control
+
+Decided by JD: **sampling without replacement, excluding the story's own writing
+prompt group.** Every story gets one donor story (all four of the donor's
+letters), every story is a donor exactly once, and no story gets letters from a
+story written to the same prompt. Code: `swf/donors.py` (dataset-independent:
+it takes any story -> group mapping, or none, in which case only the story
+itself is excluded). Config key: `donor_seed`, and `donor_groups_path` pointing
+to the group file.
+
+**TMAS prompt groups** (`annotations/tmas_prompt_groups.csv`). Labelled by hand
+by reading all 230 writing prompts. TMAS stories come in blocks of 3–11 stories
+written to the same prompt; each block is a group. Judgment calls:
+- Stories were assigned by content, not position: test/example_035 is a
+  "facade" story inside the "haunted" block; train/example_068 is a "revenge"
+  story after the "something goes missing" block.
+- Borderline stories joined the nearest group (the cautious choice, since it
+  excludes more donors): validation/example_036 (identity, social gathering) and
+  validation/example_039 (secret revealed at a conference) -> secret revealed at a
+  gathering; validation/example_043 (confronting a cousin's lie) and
+  validation/example_046 (public figure confessing) -> confronting a lie;
+  test/example_043 (perceived monster) and test/example_047 (vampire who won't
+  drink human blood) -> monster becoming human.
+- test/example_038 (Appalachian family tragedy) is a group of one.
+- Similar prompts in different splits share a group, so the rule holds when a
+  run mixes splits: "haunted house" (train) and "someone haunted" (test) ->
+  haunted; "myth or legend fulfilled" (validation) and "mythological character
+  meets the present" (test) -> mythology; "mysterious object" (train) and
+  "mysterious letter" (test) -> mysterious object.
+
+Test split group sizes: dropping a facade 11, mythology 10, dedicated life to a
+goal 10, haunted 8, monster becoming human 8, mysterious object 7, Appalachian
+tragedy 1. A valid assignment exists only if no group holds more than half the
+stories in a run, so **a small test run must draw its stories from several
+groups** (e.g. the first 5 test stories are all "mythology" and would fail).
+
+Other datasets need their own group file, or none; decide case by case.

@@ -121,8 +121,11 @@ the code records any that do not.
 |---|---|---|
 | R2x–R5x | A letter of the same editor type, written by the same model, about a *different* story | P4 |
 
-The donor story is chosen by a seeded random assignment in which no story gets
-its own letter; each story uses the same donor for all four editor types.
+Donors are chosen by sampling without replacement, excluding the story itself
+and every story written to the same TMAS writing prompt (JD 2026-11-17; groups
+labelled by hand, see `docs/data-decisions.md`). Each story uses the same donor
+for all four editor types, and every story is a donor exactly once, so the
+mismatched condition uses the same set of letters as the matched one.
 
 How to read it:
 - If R4 (matched hermeneutic letter) reduces flattening more than R4x, the

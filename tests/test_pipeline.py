@@ -8,6 +8,7 @@ import pytest
 
 from swf.backends.base import BatchGenerationError
 from swf.data import load_tmas
+from swf.donors import assign_donors, load_groups
 from swf.parse import extract_letter, word_count
 from swf.pipeline import (
     EDITOR_STAGES,
@@ -29,7 +30,6 @@ from swf.pipeline import (
     main,
     request_id,
     run_pipeline,
-    seeded_derangement,
     stage_names,
 )
 from swf.prompts import Lens
@@ -54,7 +54,7 @@ def make_config(tmp_path: Path, mismatched: bool = True, temperature: float = 1.
         paragraph_window=0.05,
         sampling=SamplingConfig(temperature=temperature, top_p=0.95, seed=7),
         mismatched_letters=mismatched,
-        derangement_seed=0,
+        donor_seed=0,
         backend_factory="swf.pipeline:FakeBackend",
     )
 
@@ -124,7 +124,7 @@ def test_mismatched_letters_use_same_lens_same_donor(tmp_path, stories):
     run_pipeline(stories, FakeBackend(MODEL), config)
     records = read_store(config.store_path)
     ids = by_id(records)
-    donors = seeded_derangement([s.key for s in stories], config.derangement_seed)
+    donors = assign_donors([s.key for s in stories], config.donor_seed)
     for story in stories:
         donor = donors[story.key]
         assert donor != story.key
@@ -307,20 +307,6 @@ def test_backend_returning_wrong_results_fails_loudly(tmp_path, stories):
 # ---------------------------------------------------------------- derangement
 
 
-def test_seeded_derangement():
-    keys = [f"s/{i}" for i in range(20)]
-    mapping = seeded_derangement(keys, seed=3)
-    assert sorted(mapping) == sorted(keys) and sorted(mapping.values()) == sorted(keys)
-    assert all(key != donor for key, donor in mapping.items())
-    assert mapping == seeded_derangement(list(reversed(keys)), seed=3)  # order does not matter
-    assert mapping != seeded_derangement(keys, seed=4)
-    assert seeded_derangement(["a", "b"], seed=0) == {"a": "b", "b": "a"}
-    with pytest.raises(ValueError):
-        seeded_derangement(["a"], seed=0)
-    with pytest.raises(ValueError):
-        seeded_derangement(["a", "a"], seed=0)
-
-
 # ---------------------------------------------------------------- config and CLI
 
 CONFIG_TOML = """
@@ -329,7 +315,7 @@ store_path = "{store}"
 target_word_fraction = 0.4
 paragraph_window = 0.05
 mismatched_letters = true
-derangement_seed = 0
+donor_seed = 0
 
 [sampling]
 temperature = 1.0
@@ -429,3 +415,23 @@ def test_cli_flag_turns_it_on(tmp_path):
     stages = {FakeBackend.stage_of_id(r["request_id"]) for r in read_store(store)}
     assert f"{EDITOR_STAGES[Lens.CRAFT]}{SEES_NOTE_SUFFIX}" in stages
     assert EDITOR_STAGES[Lens.CRAFT] not in stages
+
+
+def test_donor_groups_keep_mismatched_letters_outside_the_prompt_group(tmp_path):
+    groups_path = Path(__file__).resolve().parent.parent / "annotations" / "tmas_prompt_groups.csv"
+    groups = load_groups(groups_path)
+    # Two stories each from three test-split prompt groups.
+    keys = [
+        "test/example_000",
+        "test/example_001",
+        "test/example_010",
+        "test/example_011",
+        "test/example_040",
+        "test/example_041",
+    ]
+    chosen = [s for s in load_tmas(splits=("test",)) if s.key in keys]
+    config = replace(make_config(tmp_path), donor_groups_path=groups_path)
+    assert run_pipeline(chosen, FakeBackend(MODEL), config).n_problems == 0
+    donors = {r["story_key"]: r["donor_story_key"] for r in read_store(config.store_path) if r.get("donor_story_key")}
+    assert set(donors) == set(keys)
+    assert all(groups[story] != groups[donor] for story, donor in donors.items())
