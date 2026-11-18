@@ -1,0 +1,23 @@
+# Canary run, Llama-3.1-8B-Instruct on Spark (vLLM server from scripts/vllm_spark.sh).
+# Llama-3.1 has no thinking mode, so there is nothing to switch off.
+model = "meta-llama/Llama-3.1-8B-Instruct"
+store_path = "outputs/canary-v1/llama-3.1-8b.jsonl"
+target_word_fraction = 0.4
+paragraph_window = 0.05
+mismatched_letters = true
+donor_seed = 0
+donor_groups_path = "annotations/tmas_prompt_groups.csv"
+editors_see_author_note = false
+
+# JD 2026-11-17: open models use temperature 1.2, top-p 0.95 (Li et al., Appendix B).
+[sampling]
+temperature = 1.2
+top_p = 0.95
+seed = 20261117
+
+[backend]
+factory = "swf.backends:make_backend"
+
+[backend.args]
+base_url = "http://localhost:8000/v1"
+revision = "0e9e39f249a16976918f6564b8830bc894c89659"

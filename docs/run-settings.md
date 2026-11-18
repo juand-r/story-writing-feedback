@@ -1,0 +1,37 @@
+# Run settings (decided by JD 2026-11-17)
+
+Config files: `configs/canary/*.toml` (one per model). Model revisions:
+`docs/models.lock`. Append changes with a date; do not rewrite.
+
+## Sampling and thinking
+
+| Model | Runs on | Temperature | Top-p | Thinking | Effort |
+|---|---|---|---|---|---|
+| Llama-3.1-8B-Instruct | Spark (vLLM) | 1.2 | 0.95 | none (no thinking mode) | — |
+| Qwen3.8-27B | Spark (vLLM) | 1.2 | 0.95 | **OFF** (`enable_thinking = false`) | — |
+| Gemma-4-31B-it | mll (vLLM) | 1.2 | 0.95 | **OFF** (`enable_thinking = false`) | — |
+| GPT-5.5 (`gpt-5.5-2026-04-23`) | OpenAI API | API default (not sent) | API default (not sent) | API default (on) | `reasoning_effort = "medium"` |
+| Claude Opus 5.5 (`claude-opus-5-5`) | Anthropic API | API default (the API rejects any value) | API default | always on (cannot be switched off) | `effort = "medium"` |
+
+The same settings apply to every stage (draft, author's note, editors,
+revisions). Temperature 1.2 and top-p 0.95 are the values Li et al. used for
+their OLMo continuations (Appendix B).
+
+Choices I made to carry these settings out (not separate research decisions):
+
+- **vLLM servers start with `--generation-config vllm`**, so only the temperature
+  and top-p above apply. With the default (`auto`), vLLM would also apply each
+  model's own `generation_config.json` (e.g. top_k = 20 for Qwen3.8, top_k = 64 for
+  Gemma-4), which would change the sampling JD did not ask for.
+- **Seed 20261117** is sent with every open-model request, for reproducibility. The
+  APIs get no seed (Anthropic has none; OpenAI's is not guaranteed).
+- **Opus 5.5 thinking text**: API default ("omitted"), so no thinking text is
+  returned. "summarized" would return a summary at the same cost; not used.
+- **Output length**: no `max_tokens` is sent to vLLM, so each model may use the
+  rest of its context window (`--max-model-len 32768`, far above the longest
+  expected output). The APIs are sent their full limit (128,000 tokens). Any
+  answer cut off by the limit is recorded as a failure.
+- **Reasoning parser**: Qwen3.8 uses `qwen3` and Gemma-4 uses `gemma4`, even
+  with thinking off, so any thinking that leaks out is separated and recorded
+  rather than mixed into the story. The canary checks that open-model results
+  carry no thinking text.

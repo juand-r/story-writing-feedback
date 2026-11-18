@@ -111,8 +111,8 @@ class Backend(Protocol):
 class SamplingConfig:
     """Sampling parameters sent with every request. ``None`` means "not set"."""
 
-    temperature: float
-    top_p: float
+    temperature: float | None = None  # None: not sent, provider default
+    top_p: float | None = None
     seed: int | None = None
     max_tokens: int | None = None  # None = the model's full output limit
 
@@ -162,7 +162,7 @@ def load_config(path: Path) -> PipelineConfig:
     """Read a run config from TOML. Unknown or missing keys are errors.
 
     Required: ``model``, ``store_path``, ``target_word_fraction``, ``paragraph_window``, ``mismatched_letters``,
-    ``donor_seed``, ``[sampling]`` with ``temperature`` and ``top_p``, and
+    ``donor_seed``, ``[sampling]`` (``temperature``/``top_p`` optional: omitted = not sent), and
     ``[backend]`` with ``factory``. Optional: ``sampling.seed``, ``sampling.max_tokens``
     (omit for the model's full output limit), ``[backend.args]``,
     ``editors_see_author_note`` (default false), ``donor_groups_path`` (default none).
@@ -184,7 +184,7 @@ def load_config(path: Path) -> PipelineConfig:
         _TOP_LEVEL_KEYS | {"sampling", "backend"},
         "top level",
     )
-    _check_keys(raw["sampling"], _SAMPLING_KEYS, {"temperature", "top_p"}, "sampling")
+    _check_keys(raw["sampling"], _SAMPLING_KEYS, set(), "sampling")
     _check_keys(raw["backend"], _BACKEND_KEYS, {"factory"}, "backend")
     return PipelineConfig(
         model=raw["model"],

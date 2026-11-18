@@ -234,14 +234,13 @@ target.
 ## 8. Open decisions
 
 1. ~~Part One fraction~~ Decided: 40%, cut at a paragraph or sentence break (section 2).
-2. Sampling settings. Li et al. used temperature 1.2, top-p 0.95 for their
-   OLMo continuations (Appendix B).
-   Same for editing and revising? Some API reasoning models reject these
-   settings.
+2. ~~Sampling settings~~ Decided by JD 2026-11-17: open models temperature 1.2,
+   top-p 0.95, thinking OFF; GPT-5.5 and Opus 5.5 at API defaults with medium
+   effort. Full table and implementation details: `docs/run-settings.md`.
 3. ~~Thinking on or off~~ Decided by JD 2026-11-17: thinking OFF for the open
    models (Qwen3.8 and Gemma-4 via `chat_template_kwargs: {enable_thinking: false}`;
    Llama-3.1 has no thinking mode). May be tried on later. Claude Opus 5.5 cannot
-   turn thinking off (the API rejects it); GPT-5.5 setting still open.
+   turn thinking off (the API rejects it); GPT-5.5 uses its default (thinking on, medium effort).
 4. P1 (author's note) says "the story below" but contains no story; is it a
    second turn in the same conversation as P0?
 5. Judge model.

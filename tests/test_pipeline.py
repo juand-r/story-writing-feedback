@@ -350,9 +350,18 @@ def test_config_rejects_unknown_and_missing_keys(tmp_path):
     path.write_text(CONFIG_TOML.format(store="x") + "\nprefix_fraction = 0.4\n", encoding="utf-8")
     with pytest.raises(ValueError, match="unknown keys"):
         load_config(path)
-    path.write_text(CONFIG_TOML.format(store="x").replace("top_p = 0.95", ""), encoding="utf-8")
+    path.write_text(CONFIG_TOML.format(store="x").replace("donor_seed = 0", ""), encoding="utf-8")
     with pytest.raises(ValueError, match="missing keys"):
         load_config(path)
+
+
+def test_omitted_sampling_values_are_not_sent(tmp_path):
+    path = tmp_path / "run.toml"
+    path.write_text(
+        CONFIG_TOML.format(store="x").replace("temperature = 1.0", "").replace("top_p = 0.95", ""), encoding="utf-8"
+    )
+    sampling = load_config(path).sampling
+    assert sampling.temperature is None and sampling.top_p is None
 
 
 # --- editors_see_author_note (JD 2026-11-17) --------------------------------------------

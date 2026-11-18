@@ -3,9 +3,9 @@
 Facts this module relies on (claude-api skill, cached 2026-11-03; anthropic SDK 2.10.0):
 
 - The SDK sends API version 2026-10-21, on which temperature, top_p and top_k return
-  HTTP 400 on every model, and the SDK's messages.stream() no longer accepts them. So the
-  ChatRequest's temperature/top_p are never sent; each result records
-  `sampling_params_sent=False` and the values the request carried.
+  HTTP 400 on every model, and the SDK's messages.stream() no longer accepts them. A
+  ChatRequest with temperature or top_p set is therefore rejected (set them to None);
+  the model samples at the API's fixed defaults.
 - Claude Opus 5.5 always thinks ("disabled" returns 400). Depth is set with
   output_config.effort (low|medium|high|xhigh|max; API default "medium"). Thinking text
   is "omitted" (empty strings) by default; display="summarized" returns a summary. The raw
@@ -111,7 +111,6 @@ class AnthropicBackend:
             max_retries=0,  # our own retry loop logs every retry
             http_client=http_client,
         )
-        logger.warning("%s: temperature/top_p of each ChatRequest are NOT sent (the Messages API rejects them)", model)
 
     @staticmethod
     def _is_transient(exc: BaseException) -> bool:
@@ -126,6 +125,10 @@ class AnthropicBackend:
         """
         if req.seed is not None:
             raise ValueError(f"{req.request_id}: the Anthropic API has no seed parameter; pass seed=None")
+        if req.temperature is not None or req.top_p is not None:
+            raise ValueError(
+                f"{req.request_id}: the Anthropic API rejects temperature/top_p; set both to None in the config"
+            )
         max_tokens = self.max_output_tokens if req.max_tokens is None else req.max_tokens
         if max_tokens > self.max_output_tokens:
             raise ValueError(
@@ -196,8 +199,6 @@ class AnthropicBackend:
                 "stop_reason_raw": msg.stop_reason,
                 "stop_details": stop_details.model_dump() if stop_details is not None else None,
                 "sent_params": sent,
-                "sampling_params_sent": False,
-                "sampling_params_not_sent": {"temperature": req.temperature, "top_p": req.top_p},
                 "thinking_display": self.thinking_display,
                 "n_thinking_blocks": n_thinking,
                 "n_redacted_thinking_blocks": n_redacted,

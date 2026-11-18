@@ -9,12 +9,13 @@ decides none of them):
    Thinking cannot be switched off.
 2. Claude Opus 5.5 thinking text (`thinking_display`): default "omitted" returns no text;
    "summarized" returns a summary (never the raw chain of thought). Same cost either way.
-3. Claude Opus 5.5 ignores ChatRequest temperature/top_p (the API rejects them). Accept that the
-   Claude condition samples at the API's fixed defaults?
+3. Claude Opus 5.5 rejects temperature/top_p; requests must leave them None.
 4. GPT-5.5 reasoning effort (`reasoning_effort`): none|low|medium(default)|high|xhigh.
-5. GPT-5.5 temperature/top_p (`send_sampling_params`): official docs do not say whether they are
-   accepted; reportedly only with reasoning_effort "none". A request that sends them and is
-   rejected fails with HTTP 400 (not retried).
+5. GPT-5.5 temperature/top_p: official docs do not say whether they are accepted. Leave them
+   None to use the API defaults.
+
+Decided by JD 2026-11-17 (configs/): open models temperature 1.2, top-p 0.95, thinking OFF;
+GPT-5.5 and Opus 5.5 at API defaults with medium effort. See docs/run-settings.md.
 6. Qwen3.8-27B and Hemmingway-1 think by default at reasoning_effort "xhigh". Thinking on or off,
    and which effort? Set through extra_body={"chat_template_kwargs": {...}}.
 7. Gemma-4-31B-it does not think unless chat_template_kwargs {"enable_thinking": true}. On or off?
@@ -52,8 +53,7 @@ def make_backend(model_id: str, **kwargs: Any) -> Backend:
     Args:
         model_id: A key of MODEL_SPECS.
         **kwargs: Passed to the backend constructor. For vLLM models `base_url` is required
-            (e.g. "http://localhost:8000/v1"); for the OpenAI model `send_sampling_params`
-            is required. Anything given here overrides the spec.
+            (e.g. "http://localhost:8000/v1"). Anything given here overrides the spec.
 
     Returns:
         An AnthropicBackend or OpenAICompatibleBackend.
@@ -67,8 +67,6 @@ def make_backend(model_id: str, **kwargs: Any) -> Backend:
         kwargs.setdefault("max_output_tokens", spec.max_output_tokens)
         return AnthropicBackend(model=model_id, **kwargs)
     if spec.backend == "openai":
-        if "send_sampling_params" not in kwargs:
-            raise ValueError(f"{model_id}: pass send_sampling_params explicitly (undocumented for this model)")
         kwargs.setdefault("max_output_tokens", spec.max_output_tokens)
         return OpenAICompatibleBackend(model=model_id, **kwargs)
     if spec.backend == "vllm":
@@ -76,6 +74,5 @@ def make_backend(model_id: str, **kwargs: Any) -> Backend:
             raise ValueError(f"{model_id}: pass base_url of the vLLM server")
         kwargs.setdefault("max_output_tokens", None)
         kwargs.setdefault("api_key_env", None)
-        kwargs.setdefault("send_sampling_params", True)
         return OpenAICompatibleBackend(model=model_id, **kwargs)
     raise ValueError(f"{model_id}: unknown backend kind {spec.backend!r}")

@@ -112,8 +112,8 @@ def req(i: int = 0, **kw: object) -> ChatRequest:
         "request_id": f"story{i}|claude|draft",
         "system": "SYS",
         "user": f"USER {i}",
-        "temperature": 0.7,
-        "top_p": 0.8,
+        "temperature": None,
+        "top_p": None,
     }
     args.update(kw)
     return ChatRequest(**args)
@@ -134,8 +134,16 @@ def test_request_mapping_full_limit_no_sampling() -> None:
     for p in ("temperature", "top_p", "top_k", "seed", "fallbacks"):
         assert p not in body
     assert server.versions == ["2026-10-21"]
-    assert res.extra["sampling_params_sent"] is False
-    assert res.extra["sampling_params_not_sent"] == {"temperature": 0.7, "top_p": 0.8}
+    assert "temperature" not in res.extra["sent_params"]
+
+
+def test_temperature_or_top_p_is_rejected_not_dropped() -> None:
+    server = Server(lambda body: sse_response(sse_events(["ok"])))
+    b = backend(server)
+    for bad in ({"temperature": 1.2}, {"top_p": 0.95}):
+        with pytest.raises(ValueError, match="rejects temperature"):
+            b.build_kwargs(req(**bad))
+    assert server.bodies == []
 
 
 def test_defaults_send_no_thinking_or_effort() -> None:

@@ -53,9 +53,6 @@ class OpenAICompatibleBackend:
 
     Args:
         model: Model id sent in every request (for vLLM: the --served-model-name).
-        send_sampling_params: Whether to send ChatRequest.temperature and .top_p. Required,
-            with no default, because some reasoning models reject them; when False the
-            values are not sent and every result records `sampling_params_sent=False`.
         max_output_tokens: Output limit used when ChatRequest.max_tokens is None. None is
             allowed only for a vLLM server (see module docstring).
         base_url: API root, e.g. "http://localhost:8000/v1". None = OpenAI's default.
@@ -77,7 +74,6 @@ class OpenAICompatibleBackend:
         self,
         *,
         model: str,
-        send_sampling_params: bool,
         max_output_tokens: int | None,
         base_url: str | None = None,
         api_key_env: str | None = "OPENAI_API_KEY",
@@ -99,7 +95,6 @@ class OpenAICompatibleBackend:
             if not api_key:
                 raise RuntimeError(f"environment variable {api_key_env} is not set")
         self.model = model
-        self.send_sampling_params = send_sampling_params
         self.max_output_tokens = max_output_tokens
         self.base_url = base_url
         self.reasoning_effort = reasoning_effort
@@ -117,10 +112,6 @@ class OpenAICompatibleBackend:
         )
         self._server_info: dict[str, Any] | None = None
         self._server_info_lock = threading.Lock()
-        if not send_sampling_params:
-            logger.warning(
-                "%s: temperature/top_p of each ChatRequest will NOT be sent (send_sampling_params=False)", model
-            )
 
     # ------------------------------------------------------------------ server info
     def server_info(self) -> dict[str, Any]:
@@ -174,8 +165,10 @@ class OpenAICompatibleBackend:
             messages.append({"role": "system", "content": req.system})
         messages.append({"role": "user", "content": req.user})
         kwargs: dict[str, Any] = {"model": self.model, "messages": messages, "n": 1}
-        if self.send_sampling_params:
+        # temperature/top_p are sent only when set; None leaves the provider's default.
+        if req.temperature is not None:
             kwargs["temperature"] = req.temperature
+        if req.top_p is not None:
             kwargs["top_p"] = req.top_p
         if req.seed is not None:
             kwargs["seed"] = req.seed
@@ -242,7 +235,6 @@ class OpenAICompatibleBackend:
                 "base_url": self.base_url,
                 "revision": self.revision,
                 "sent_params": sent,
-                "sampling_params_sent": self.send_sampling_params,
                 "server_max_model_len": server["max_model_len"],
                 "server_model_root": server["root"],
                 "response_id": resp.id,

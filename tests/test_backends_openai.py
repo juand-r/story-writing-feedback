@@ -68,7 +68,6 @@ def vllm_backend(server: Server, **kw: object) -> OpenAICompatibleBackend:
     args = {
         "model": MODEL,
         "base_url": VLLM_URL,
-        "send_sampling_params": True,
         "max_output_tokens": None,
         "api_key_env": None,
         "http_client": httpx2.Client(transport=httpx2.MockTransport(server)),
@@ -96,7 +95,7 @@ def test_vllm_request_mapping_omits_max_tokens_and_sends_sampling() -> None:
     assert "max_tokens" not in body and "max_completion_tokens" not in body  # vLLM fills in the full limit
     assert body["chat_template_kwargs"] == {"enable_thinking": False} and body["top_k"] == 20
     assert res.extra["server_max_model_len"] == MAX_MODEL_LEN
-    assert res.extra["sampling_params_sent"] is True
+    assert res.extra["sent_params"]["temperature"] == 0.7
     assert res.prompt_tokens == 11 and res.completion_tokens == 22
     assert res.backend == "openai_compatible" and res.model == MODEL and res.text == "answer"
 
@@ -114,17 +113,15 @@ def test_openai_mode_sends_full_limit_and_no_sampling(monkeypatch: pytest.Monkey
     )
     b = make_backend(
         "gpt-5.5-2026-04-23",
-        send_sampling_params=False,
         reasoning_effort="high",
         base_url="http://openai.test/v1",
         http_client=httpx2.Client(transport=httpx2.MockTransport(server)),
     )
-    [res] = b.generate([req()])
+    [res] = b.generate([req(temperature=None, top_p=None)])
     [body] = server.bodies
     assert body["max_completion_tokens"] == 128_000
     assert body["reasoning_effort"] == "high"
     assert "temperature" not in body and "top_p" not in body and "seed" not in body
-    assert res.extra["sampling_params_sent"] is False
     assert res.reasoning is None  # Chat Completions returns no reasoning text
 
 
@@ -140,7 +137,7 @@ def test_explicit_max_tokens_is_sent_and_checked() -> None:
 def test_missing_api_key_raises(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     with pytest.raises(RuntimeError, match="OPENAI_API_KEY"):
-        OpenAICompatibleBackend(model="x", send_sampling_params=True, max_output_tokens=10)
+        OpenAICompatibleBackend(model="x", max_output_tokens=10)
 
 
 def test_full_limit_needs_server_max_model_len() -> None:

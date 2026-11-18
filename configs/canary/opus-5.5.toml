@@ -1,0 +1,18 @@
+# Canary run, Claude Opus 5.5 (Anthropic API). Thinking cannot be switched off for this model.
+model = "claude-opus-5-5"
+store_path = "outputs/canary-v1/opus-5.5.jsonl"
+target_word_fraction = 0.4
+paragraph_window = 0.05
+mismatched_letters = true
+donor_seed = 0
+donor_groups_path = "annotations/tmas_prompt_groups.csv"
+editors_see_author_note = false
+
+# JD 2026-11-17: API defaults (no temperature/top-p sent), medium effort (below).
+[sampling]
+
+[backend]
+factory = "swf.backends:make_backend"
+
+[backend.args]
+effort = "medium"

@@ -1,1 +1,3 @@
 Qwen/Qwen3.8-27B	37561816e66b5b9153b1b64c10968c18c1e6f4a0	55.6GB	2026-11-17T23:01:10+00:00
+meta-llama/Llama-3.1-8B-Instruct	0e9e39f249a16976918f6564b8830bc894c89659	(already on Spark; recorded 2026-11-17)
+google/gemma-4-31B-it	518276fb130dc81caf9a4f772e65e63ef2526493	(already on mll at /datastor2/jdr/.cache/huggingface/hub; recorded 2026-11-17)

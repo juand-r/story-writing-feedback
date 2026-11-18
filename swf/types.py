@@ -24,13 +24,18 @@ class Story:
 
 @dataclass(frozen=True)
 class ChatRequest:
-    """One model call. max_tokens=None means: use the model's full output limit."""
+    """One model call.
+
+    max_tokens=None means: use the model's full output limit. temperature/top_p=None
+    means: do not send the parameter, so the provider's default applies (required for
+    models that reject them, e.g. Claude Opus 5.5).
+    """
 
     request_id: str  # unique and deterministic, e.g. "<story_key>|<model>|<stage>"
     system: str | None
     user: str
-    temperature: float
-    top_p: float
+    temperature: float | None
+    top_p: float | None
     seed: int | None = None
     max_tokens: int | None = None
 
