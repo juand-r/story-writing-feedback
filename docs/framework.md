@@ -224,8 +224,10 @@ target.
 1. **Build** the pipeline (in progress; three tracks: data/prompts/pipeline,
    model backends, flattening measures).
 2. **Red-team review** of design and code (required before any run).
-3. **Test run (canary):** 5 stories × 2 models (Llama-3.1-8B on Spark, one API
-   model) through every stage; read every output.
+3. **Test run (canary):** 5 test stories from 5 prompt groups
+   (`configs/canary/stories.txt`) through all five models: Llama-3.1-8B and Qwen3.8 on
+   Spark, Gemma-4 on mll, GPT-5.5 and Opus 5.5 by API. Scripts: `scripts/canary/`.
+   Every output is read before anything is computed from it.
 4. **Full run:** all models on a story set to be chosen (TMAS test split, 55
    stories, is the natural first set).
 5. **Later:** the generic-letter control (section 4.4), after the other

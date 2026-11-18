@@ -5,6 +5,7 @@ Usage (project root):
 
 Hard checks (any failure gives exit code 1):
   * every record finished (no truncated or failed records);
+  * open models: the vLLM server's context length equals --max-model-len (docs/run-settings.md);
   * the settings sent match the config (temperature, top_p, seed, effort, thinking switch);
   * open models produced no thinking text;
   * every revision differs from its draft, and R2–R5 differ from each other;
@@ -82,6 +83,9 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--config", type=Path, required=True)
     parser.add_argument("--report", type=Path, help="also write the report to this file")
+    parser.add_argument(
+        "--max-model-len", type=int, help="required for open (vLLM) models: the context length the server must report"
+    )
     args = parser.parse_args()
 
     config = load_config(args.config)
@@ -118,6 +122,25 @@ def main() -> int:
             n_thinking += 1
             hard.append(f"{r['request_id']}: thinking text present (reasoning field or marker in text)")
     lines.append(f"open model: {is_open}; records with thinking text: {n_thinking}")
+    if is_open:
+        if args.max_model_len is None:
+            parser.error("--max-model-len is required for an open (vLLM) model")
+        lens_seen = Counter(r["result"]["extra"].get("server_max_model_len") for r in records)
+        lines.append(f"server max_model_len: {dict(lens_seen)}")
+        if set(lens_seen) != {args.max_model_len}:
+            hard.append(f"server max_model_len {dict(lens_seen)}, expected {args.max_model_len}")
+
+    # 3b. Drafts: length against the target, and whether the draft repeats Part One (soft).
+    lines += ["", "## Drafts (words / target; first 200 characters found in Part One?)"]
+    for r in records:
+        if r["stage"] != STAGE_CONTINUATION or r["status"] != STATUS_OK:
+            continue
+        user = r["result"]["request"]["user"]
+        target = int(re.search(r"approximately (\d+) words", user).group(1))
+        part_one = user.split("STORY SO FAR:\n", 1)[1]
+        text = r["result"]["text"]
+        repeats = text.strip()[:200] in part_one
+        lines.append(f"- {r['story_key']}: {len(text.split())}/{target} words; repeats Part One: {repeats}")
 
     # 4. Revisions vs draft, and between conditions.
     by_story: dict[str, dict[str, dict]] = defaultdict(dict)

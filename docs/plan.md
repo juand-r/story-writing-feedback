@@ -30,7 +30,7 @@ same type, by the same model, about a different story (R2x–R5x). Full design:
 ## Models (approved 2026-11-17)
 
 Claude Opus 5.5 and GPT-5.5 (API); Qwen3.8-27B (Spark); Gemma-4-31B-it (mll);
-Llama-3.1-8B-Instruct (Spark and mll); Hemmingway-1 (on hold: not downloaded; added after the other models have run).
+Llama-3.1-8B-Instruct (Spark); Hemmingway-1 (on hold: not downloaded; added after the other models have run).
 The same model writes, edits and revises. A different model judges.
 
 ## Rules every part of the code follows

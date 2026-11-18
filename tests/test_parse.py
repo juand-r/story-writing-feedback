@@ -89,3 +89,12 @@ def test_check_revision_length(revision_words, within):
 def test_check_revision_length_rejects_empty_draft():
     with pytest.raises(ValueError):
         check_revision_length("", "words")
+
+
+def test_notes_after_the_letter_are_rejected():
+    from swf.parse import LetterParseError, extract_letter
+
+    response = "NOTES\nprivate\n\nLETTER\n## 1. My reading\nfine\n\n## NOTES\nmore private notes"
+    with pytest.raises(LetterParseError, match="NOTES"):
+        extract_letter(response)
+    assert extract_letter("NOTES\nprivate\n\nLETTER\n## 1. My reading\nThese notes matter.").startswith("## 1.")

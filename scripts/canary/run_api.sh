@@ -1,0 +1,25 @@
+#!/bin/bash
+# Canary for one API model: one smoke request, the pipeline on the canary stories, then the check.
+#
+# Usage (project root on Spark): scripts/canary/run_api.sh gpt|opus
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+STORIES=$(cat configs/canary/stories.txt)
+case "${1:-}" in
+  gpt)  CONFIG=configs/canary/gpt-5.5.toml ;;
+  opus) CONFIG=configs/canary/opus-5.5.toml ;;
+  *) echo "usage: $0 gpt|opus" >&2; exit 2 ;;
+esac
+NAME=$(basename "$CONFIG" .toml)
+mkdir -p logs outputs/canary-v1
+case "$1" in  # the keys come from the shell environment (set in ~/.bashrc)
+  gpt)  : "${OPENAI_API_KEY:?OPENAI_API_KEY is not set}" ;;
+  opus) : "${ANTHROPIC_API_KEY:?ANTHROPIC_API_KEY is not set}" ;;
+esac
+
+echo "=== $(date -Is) smoke test"
+.venv/bin/python scripts/smoke_backend.py --config "$CONFIG" | tee "logs/canary_smoke_$NAME.log"
+echo "=== $(date -Is) pipeline on $STORIES"
+.venv/bin/python -m swf.pipeline --config "$CONFIG" --story-keys "$STORIES" 2>&1 | tee "logs/canary_pipeline_$NAME.log"
+echo "=== $(date -Is) check"
+.venv/bin/python scripts/check_run.py --config "$CONFIG" --report "outputs/canary-v1/check_$NAME.md"

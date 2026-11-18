@@ -7,18 +7,18 @@ set -euo pipefail
 REMOTE=/datastor2/jdr/Projects/story-writing-feedback
 cd "$(dirname "$0")/.."
 
-if [ -n "$(git status --porcelain -- swf scripts tests docs pyproject.toml requirements.txt)" ]; then
+if [ -n "$(git status --porcelain -- swf scripts tests docs configs annotations pyproject.toml requirements.txt)" ]; then
   echo "FATAL: uncommitted changes in code or docs; commit before syncing" >&2
   exit 1
 fi
 
 raca ssh mll "mkdir -p $REMOTE/logs"
-for path in swf scripts tests docs data pyproject.toml requirements.txt initial-brainstorm.txt README.md; do
+for path in swf scripts tests docs data configs annotations pyproject.toml requirements.txt initial-brainstorm.txt README.md; do
   raca upload mll "$path" "$REMOTE/"
 done
 
 # Compare checksums of every tracked file plus the data files.
-files=$( (git ls-files swf scripts tests docs pyproject.toml requirements.txt initial-brainstorm.txt README.md; ls data/tmas/*.jsonl) | sort)
+files=$( (git ls-files swf scripts tests docs configs annotations pyproject.toml requirements.txt initial-brainstorm.txt README.md; ls data/tmas/*.jsonl) | sort)
 local_sums=$(md5sum $files)
 remote_sums=$(raca ssh mll "cd $REMOTE && md5sum $(echo $files)")
 if ! diff <(echo "$local_sums") <(echo "$remote_sums") > /dev/null; then

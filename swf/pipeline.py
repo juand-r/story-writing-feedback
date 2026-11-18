@@ -92,6 +92,8 @@ FINISH_TRUNCATED = "length"
 STATUS_OK = "ok"
 STATUS_TRUNCATED = "truncated"
 STATUS_FAILED = "failed"
+LETTER_PARSE_FAILURE = "letter parse error"
+OUTCOME_REPARSED = "reparsed"  # summary outcome: a stored rejected letter now parses
 
 EXIT_FAILURES = 1
 
@@ -264,7 +266,7 @@ class Summary:
     problems: list[str] = field(default_factory=list)
 
     def add(self, stage: str, outcome: str, detail: str | None = None) -> None:
-        """Count one outcome ("ok", "truncated", "failed", "skipped", "cached") for a stage."""
+        """Count one outcome ("ok", "truncated", "failed", "skipped", "cached", "reparsed") for a stage."""
         self.counts.setdefault(stage, Counter())[outcome] += 1
         if detail is not None:
             self.problems.append(f"{stage} {outcome}: {detail}")
@@ -276,7 +278,7 @@ class Summary:
 
     def render(self) -> str:
         """Human-readable table of outcomes and the list of problems."""
-        outcomes = ("ok", "truncated", "failed", "skipped", "cached")
+        outcomes = ("ok", "truncated", "failed", "skipped", "cached", OUTCOME_REPARSED)
         lines = ["stage            " + "".join(f"{name:>11}" for name in outcomes)]
         for stage, counter in self.counts.items():
             lines.append(f"{stage:<17}" + "".join(f"{counter[name]:>11}" for name in outcomes))
@@ -340,7 +342,7 @@ def _build_record(job: Job, result: ChatResult) -> dict[str, Any]:
         try:
             checks = job.checks(result.text)
         except LetterParseError as error:
-            status, reason = STATUS_FAILED, f"letter parse error: {error}"
+            status, reason = STATUS_FAILED, f"{LETTER_PARSE_FAILURE}: {error}"
     return {
         "request_id": job.request.request_id,
         "stage": job.stage,
@@ -526,8 +528,20 @@ def run_pipeline(
     for story in stories:
         for lens in LENS_ORDER:
             record = records.get(rid(story, editor_stages[lens]))
-            if record is not None and record["status"] == STATUS_OK:
+            if record is None:
+                continue
+            if record["status"] == STATUS_OK:
                 letters[(story.key, lens)] = record["checks"]["letter"]
+            elif (record["failure_reason"] or "").startswith(LETTER_PARSE_FAILURE):
+                # A stored answer the parser rejected: try the current parser on the stored
+                # text, so loosening the parser does not require paying for the call again.
+                # The store keeps the original failure; the summary counts the recovery.
+                try:
+                    checks = _editor_checks(lens, story.part_one, drafts[story.key])(record["result"]["text"])
+                except LetterParseError:
+                    continue
+                letters[(story.key, lens)] = checks["letter"]
+                summary.add(editor_stages[lens], OUTCOME_REPARSED)  # counted, not a problem
 
     # Revisions: R1, R2–R5 and (optionally) R2x–R5x, one generate call.
     donors: dict[str, str] = {}
@@ -688,6 +702,11 @@ def main(argv: list[str] | None = None) -> int:
         help="also give the author's note to the craft, creativity and meaning editors "
         "(the author's-aims editor always gets it); overrides the config",
     )
+    parser.add_argument(
+        "--base-url",
+        help="vLLM server address, overriding backend.args.base_url in the config (the mll job "
+        "starts its server on a port derived from the job id and passes it here)",
+    )
     args = parser.parse_args(argv)
     if args.first_n is not None and args.split is None:
         parser.error("--first-n needs --split")
@@ -695,6 +714,10 @@ def main(argv: list[str] | None = None) -> int:
     config = load_config(args.config)
     if args.editors_see_author_note:
         config = dataclasses.replace(config, editors_see_author_note=True)
+    if args.base_url:
+        if "base_url" not in config.backend_args:
+            parser.error("--base-url given, but the config's backend has no base_url (not a vLLM model)")
+        config = dataclasses.replace(config, backend_args={**config.backend_args, "base_url": args.base_url})
     keys = args.story_keys.split(",") if args.story_keys else None
     stories = select_stories(
         load_tmas(
@@ -708,7 +731,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     print(
         f"model={config.model} stories={len(stories)} store={config.store_path} "
-        f"editors_see_author_note={config.editors_see_author_note}",
+        f"editors_see_author_note={config.editors_see_author_note} "
+        f"base_url={config.backend_args.get('base_url')}",
         flush=True,
     )
     summary = run_pipeline(stories, make_backend(config), config)

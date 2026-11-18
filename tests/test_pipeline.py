@@ -444,3 +444,42 @@ def test_donor_groups_keep_mismatched_letters_outside_the_prompt_group(tmp_path)
     donors = {r["story_key"]: r["donor_story_key"] for r in read_store(config.store_path) if r.get("donor_story_key")}
     assert set(donors) == set(keys)
     assert all(groups[story] != groups[donor] for story, donor in donors.items())
+
+
+def test_rejected_letters_are_recovered_from_stored_text_without_new_calls(tmp_path, stories, monkeypatch):
+    import swf.pipeline as pipeline_module
+
+    config = make_config(tmp_path)
+    bad = request_id(stories[0].key, MODEL, EDITOR_STAGES[Lens.CRAFT])
+    real_checks = pipeline_module._editor_checks
+
+    def strict_checks(lens, part_one, draft):  # an over-strict parser: rejects every craft letter
+        inner = real_checks(lens, part_one, draft)
+
+        def checks(text):
+            if lens is Lens.CRAFT:
+                raise pipeline_module.LetterParseError("too strict")
+            return inner(text)
+
+        return checks
+
+    monkeypatch.setattr(pipeline_module, "_editor_checks", strict_checks)
+    first = run_pipeline(stories, FakeBackend(MODEL), config)
+    assert first.counts[MATCHED_REVISION_STAGES[Lens.CRAFT]]["skipped"] == N_STORIES
+    monkeypatch.setattr(pipeline_module, "_editor_checks", real_checks)  # the parser is fixed
+    second_backend = FakeBackend(MODEL)
+    second = run_pipeline(stories, second_backend, config)
+    assert second.counts[EDITOR_STAGES[Lens.CRAFT]]["reparsed"] == N_STORIES
+    called = {FakeBackend.stage_of_id(rid) for call in second_backend.calls for rid in call}
+    assert EDITOR_STAGES[Lens.CRAFT] not in called  # no new editor calls
+    assert request_id(stories[0].key, MODEL, MATCHED_REVISION_STAGES[Lens.CRAFT]) in {
+        r["request_id"] for r in read_store(config.store_path)
+    }
+    assert bad in {r["request_id"] for r in read_store(config.store_path)}
+
+
+def test_base_url_flag_overrides_config_and_refuses_api_models(tmp_path):
+    config_path = tmp_path / "run.toml"
+    config_path.write_text(CONFIG_TOML.format(store=tmp_path / "s.jsonl"), encoding="utf-8")
+    with pytest.raises(SystemExit):
+        main(["--config", str(config_path), "--split", "test", "--first-n", "2", "--base-url", "http://x:1/v1"])

@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from swf.prompts import Lens
 
 LETTER_HEADING = "LETTER"
+NOTES_HEADING = "NOTES"  # P2.1–P2.4: private notes come first, under this heading
 # Markdown decoration a model may put around a heading line: "## LETTER", "**LETTER**", "LETTER:".
 _HEADING_DECORATION = "#*_: \t"
 
@@ -42,6 +43,10 @@ def _is_letter_heading(line: str) -> bool:
     return line.strip(_HEADING_DECORATION) == LETTER_HEADING
 
 
+def _is_notes_heading(line: str) -> bool:
+    return line.strip(_HEADING_DECORATION) == NOTES_HEADING
+
+
 def extract_letter(response: str) -> str:
     """Return everything after the LETTER heading line, stripped.
 
@@ -56,7 +61,8 @@ def extract_letter(response: str) -> str:
         The letter text without its heading.
 
     Raises:
-        LetterParseError: If there is no LETTER heading, more than one, or nothing after it.
+        LetterParseError: If there is no LETTER heading, more than one, nothing after it,
+            or a NOTES heading after it (the editor's private notes would reach the author).
     """
     lines = response.split("\n")
     heading_indices = [index for index, line in enumerate(lines) if _is_letter_heading(line)]
@@ -65,6 +71,8 @@ def extract_letter(response: str) -> str:
     letter = "\n".join(lines[heading_indices[0] + 1 :]).strip()
     if not letter:
         raise LetterParseError(f"nothing follows the {LETTER_HEADING} heading")
+    if any(_is_notes_heading(line) for line in letter.split("\n")):
+        raise LetterParseError(f"a {NOTES_HEADING} heading follows the {LETTER_HEADING} heading")
     return letter
 
 
