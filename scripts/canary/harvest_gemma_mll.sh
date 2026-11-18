@@ -18,7 +18,12 @@ raca download mll "$REMOTE/outputs/canary-v1/$NAME.jsonl" "outputs/canary-v1/$NA
 raca download mll "$REMOTE/logs/vllm_mll_$JOB.log" "logs/vllm_mll_$JOB.log"
 raca download mll "$REMOTE/logs/vllm_mll_server_$JOB.log" "logs/vllm_mll_server_$JOB.log"
 # The job log holds the exact server command; keep just that part for the dataset metadata.
-grep -E "^(model=|gpu_mem_util=|vllm_env=|server command:)" "logs/vllm_mll_$JOB.log" > "logs/vllm_mll_$JOB.args"
+grep -E "^(model=.* revision=|gpu_mem_util=|vllm_env=|server command:)" "logs/vllm_mll_$JOB.log" > "logs/vllm_mll_$JOB.args"
+SERVER_ARGS_FILE="logs/vllm_mll_$JOB.args"
+if ! grep -q -- "--generation-config vllm" "$SERVER_ARGS_FILE"; then
+  echo "FATAL: $SERVER_ARGS_FILE does not show --generation-config vllm (docs/run-settings.md)" >&2; exit 1
+fi
+grep -E "pipeline command exited with" "logs/vllm_mll_$JOB.log" || echo "WARNING: no pipeline exit line in the job log"
 
 set +e
 .venv/bin/python scripts/check_run.py --config "$CONFIG" --story-keys "$STORIES" --max-model-len "$MAX_MODEL_LEN" \
@@ -28,7 +33,10 @@ CHECK_STATUS=$?
 MEASURE_STATUS=$?
 /home/jdr/raca/.tools-venv/bin/python scripts/export_run_to_hf.py --store "outputs/canary-v1/$NAME.jsonl" \
   --dataset "story-writing-feedback-canary-v1-$NAME" --config-file "$CONFIG" \
-  --job-id "mll:$JOB" --cluster mll --status partial --canary --server-args-file "logs/vllm_mll_$JOB.args"
+  --job-id "mll:$JOB" --cluster mll --status partial --canary \
+  --extra-file "outputs/canary-v1/check_$NAME.md" \
+  --extra-file "outputs/canary-v1/measures/$NAME/per_text.csv" \
+  --extra-file "outputs/canary-v1/measures/$NAME/per_condition.csv" --server-args-file "logs/vllm_mll_$JOB.args"
 UPLOAD_STATUS=$?
 set -e
 echo "check exit $CHECK_STATUS, measures exit $MEASURE_STATUS, upload exit $UPLOAD_STATUS"

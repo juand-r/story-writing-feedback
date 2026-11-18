@@ -34,7 +34,10 @@ MEASURE_STATUS=$?
 echo "=== $(date -Is) upload to HuggingFace (separate process, after the model server work)"
 /home/jdr/raca/.tools-venv/bin/python scripts/export_run_to_hf.py --store "outputs/canary-v1/$NAME.jsonl" \
   --dataset "story-writing-feedback-canary-v1-$NAME" --config-file "$CONFIG" \
-  --job-id "spark:canary-$NAME" --cluster api --status partial --canary
+  --job-id "spark:canary-$NAME" --cluster api --status partial --canary \
+  --extra-file "outputs/canary-v1/check_$NAME.md" \
+  --extra-file "outputs/canary-v1/measures/$NAME/per_text.csv" \
+  --extra-file "outputs/canary-v1/measures/$NAME/per_condition.csv"
 UPLOAD_STATUS=$?
 set -e
 echo "pipeline exit $PIPELINE_STATUS, check exit $CHECK_STATUS, measures exit $MEASURE_STATUS, upload exit $UPLOAD_STATUS"

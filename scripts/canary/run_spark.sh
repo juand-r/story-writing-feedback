@@ -23,6 +23,10 @@ mkdir -p logs outputs/canary-v1
 scripts/vllm_spark.sh --model "$MODEL" --served-name "$MODEL" --port "$PORT" \
   --max-model-len "$MAX_MODEL_LEN" --reasoning-parser "$PARSER" --generation-config "$GENERATION_CONFIG"
 trap 'echo "stopping vLLM"; docker stop swf-vllm-$PORT >/dev/null' EXIT
+SERVER_ARGS_FILE=$(ls -t logs/vllm_spark_*.args | head -1)
+if ! grep -q -- "--generation-config vllm" "$SERVER_ARGS_FILE"; then
+  echo "FATAL: $SERVER_ARGS_FILE does not show --generation-config vllm (docs/run-settings.md)" >&2; exit 1
+fi
 
 echo "=== $(date -Is) smoke test"
 .venv/bin/python scripts/smoke_backend.py --config "$CONFIG" | tee "logs/canary_smoke_$NAME.log"
@@ -37,14 +41,18 @@ echo "=== $(date -Is) check"
 .venv/bin/python scripts/check_run.py --config "$CONFIG" --story-keys "$STORIES" --max-model-len "$MAX_MODEL_LEN" \
   --report "outputs/canary-v1/check_$NAME.md"
 CHECK_STATUS=$?
+docker stop "swf-vllm-$PORT" >/dev/null && echo "vLLM stopped"
+trap - EXIT
 echo "=== $(date -Is) flattening measures (thematic motion calls the OpenAI embedding API)"
 .venv/bin/python scripts/measure_run.py --config "$CONFIG" --out-dir "outputs/canary-v1/measures/$NAME"
 MEASURE_STATUS=$?
-SERVER_ARGS_FILE=$(ls -t logs/vllm_spark_*.args | head -1)
 echo "=== $(date -Is) upload to HuggingFace (separate process, after the model server work)"
 /home/jdr/raca/.tools-venv/bin/python scripts/export_run_to_hf.py --store "outputs/canary-v1/$NAME.jsonl" \
   --dataset "story-writing-feedback-canary-v1-$NAME" --config-file "$CONFIG" \
-  --job-id "spark:canary-$NAME" --cluster spark --status partial --canary --server-args-file "$SERVER_ARGS_FILE"
+  --job-id "spark:canary-$NAME" --cluster spark --status partial --canary \
+  --extra-file "outputs/canary-v1/check_$NAME.md" \
+  --extra-file "outputs/canary-v1/measures/$NAME/per_text.csv" \
+  --extra-file "outputs/canary-v1/measures/$NAME/per_condition.csv" --server-args-file "$SERVER_ARGS_FILE"
 UPLOAD_STATUS=$?
 set -e
 echo "pipeline exit $PIPELINE_STATUS, check exit $CHECK_STATUS, measures exit $MEASURE_STATUS, upload exit $UPLOAD_STATUS"

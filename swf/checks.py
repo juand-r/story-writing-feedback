@@ -296,6 +296,11 @@ def check_store(
         if rep > REPEAT_SHARE_FLAG or non_ascii > NON_ASCII_SHARE_FLAG:
             flagged += 1
             lines.append(f"- {r['request_id']}: repeated 4-grams {rep:.2f}, non-ASCII {non_ascii:.2f}")
+        # Gemma-4's thinking markers are special tokens vLLM strips from the text, so leaked
+        # thinking would show as plain text starting with "thought".
+        if is_open and text.lstrip().lower().startswith("thought"):
+            flagged += 1
+            lines.append(f"- {r['request_id']}: starts with 'thought' (possible leaked thinking; read it)")
     if not flagged:
         lines.append("- none")
 

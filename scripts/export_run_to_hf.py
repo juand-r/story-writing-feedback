@@ -21,7 +21,7 @@ from pathlib import Path
 from datasets import Dataset, load_dataset
 from hf_utility import push_dataset_to_hub
 from hf_utility.config import get_org
-from hf_utility.upload import _generate_readme
+from hf_utility.upload import _generate_readme, upload_file_to_repo
 from key_handler import KeyHandler
 
 EXPERIMENT = "story-writing-feedback"
@@ -103,6 +103,13 @@ def main() -> int:
     parser.add_argument("--status", choices=("partial", "final"), required=True)
     parser.add_argument("--canary", action="store_true")
     parser.add_argument(
+        "--extra-file",
+        type=Path,
+        action="append",
+        default=[],
+        help="also upload this file into the dataset repo under extras/ (check report, measure CSVs); repeatable",
+    )
+    parser.add_argument(
         "--server-args-file", type=Path, help="vLLM server command log (logs/*.args), stored in the metadata"
     )
     args = parser.parse_args()
@@ -161,6 +168,9 @@ def main() -> int:
     mismatched = [r["request_id"] for r in back if uploaded[r["request_id"]] != r["model_response"]]
     if mismatched:
         raise SystemExit(f"{len(mismatched)} responses differ after reading back, e.g. {mismatched[:3]}")
+    for extra in args.extra_file:
+        url = upload_file_to_repo(args.dataset, str(extra), f"extras/{extra.name}")
+        print(f"uploaded {extra} -> {url}")
     print(f"OK: {len(rows)} rows in https://huggingface.co/datasets/{repo_id}, verified by reading back")
     return 0
 
