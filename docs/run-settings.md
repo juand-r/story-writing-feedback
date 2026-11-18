@@ -376,3 +376,16 @@ datasets `latkes/story-writing-feedback-canary-v4-*`): all five authors 75/75 ok
 0 word salad, 0 declined revisions. The new revision sentences did not reduce copying by Qwen or
 Gemma (`docs/observations.md`, result 2026-11-18). GPT-5.5 and Opus 5.5 changed their drafts more
 than in v3. Llama: 24/45 revisions open with a remark or label.
+
+**Findings 2026-11-18 — canary v4 data validation (soft checks widened; no settings changed).**
+The validator confirmed prompts (all 225 revision prompts rebuilt byte for byte), reused rows,
+letter routing, settings and copy counts, and found commentary the checker missed. The checker now
+also lists (soft): remark openings with more patterns (incl. markdown labels such as
+"**Revised Part Two**" and notes like "(A note before the revision: the editor's letter seems to be
+written for a different manuscript ...)"), remarks in the last two paragraphs ("In this revised
+version, I've ...", "I made the following changes:" + bullets), and revisions that repeat whole
+paragraphs (2+ near-repeats). Canary v4 counts: Llama 29/45 remark openings, 5 closing remarks,
+1 paragraph loop (story 010 R1); Opus 1 opening note (story 004 R4x, a mismatched letter); GPT,
+Qwen, Gemma none. Closing remarks were absent in v3 (0 by this check): the new revision sentence may
+invite comments on the letter (untested). Length: GPT-5.5 revisions average 1.46x the draft
+(45/45 outside ±10%; v3 1.42x), Llama 32/45, Qwen 11/45, Gemma 7/45, Opus 3/45 outside.

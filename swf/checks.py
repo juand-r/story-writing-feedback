@@ -79,13 +79,33 @@ def foreign_chars(text: str) -> int:
     return sum(ord(c) > LATIN_END and ord(c) not in GENERAL_PUNCTUATION for c in text)
 
 
+# Remarks about the task instead of story text (the prompts forbid them). Widened 2026-11-18 after the
+# data validator found misses in canary v4 (Llama, and one Opus note about a mismatched letter).
+META_WORDS = r"(part two|revis\w*|draft|editor|letter|manuscript|suggestions?|changes?)"
 REMARK_OPENING = re.compile(
     r"^\s*(here is|here's|here are|below is|(sure|certainly|of course|okay)[,!.]|"
-    r"given the (editor|letter|note|suggestion|feedback)|(the )?revised (version of )?part two)",
+    r"given the (editor|letter|note|suggestion|feedback)|based on the (editor|letter|feedback|suggestion)|"
+    r"after (reviewing|reading|considering) (the editor|your|my draft|the feedback|the suggestions)|"
+    r"(the )?editor'?s letter|"
+    r"a note (before|on|about) the|(the )?revised (version of )?part two|part two \(revised\))",
+    re.IGNORECASE,
+)
+REMARK_CLOSING = re.compile(
+    r"^\s*(in this revis\w*|this revis\w*|these (revisions|changes)|i made the following|"
+    r"i('ve| have) (tried|made|revised|kept|added|changed|cut|focused|aimed|addressed)|the editor'?s letter|"
+    r"changes made|revisions made|note:|\(note)",
     re.IGNORECASE,
 )
 LABEL_WORDS = re.compile(r"\b(part two|revis\w*|draft|version|editor|letter)\b", re.IGNORECASE)
-MAX_LABEL_WORDS = 12  # a short first line ending in ":" that names the text is a label, not story
+MAX_LABEL_WORDS = 12  # a short first line that names the text is a label, not story
+REPEATED_PARAGRAPH_SIMILARITY = 0.8
+MIN_PARAGRAPH_WORDS = 30
+MAX_REPEATED_PARAGRAPHS = 1  # two or more near-repeats of earlier paragraphs = a repetition loop
+
+
+def _plain(line: str) -> str:
+    """A line without markdown emphasis, heading marks or wrapping brackets."""
+    return line.strip().strip("*_#>[]").strip()
 
 
 def first_line(text: str) -> str:
@@ -94,9 +114,37 @@ def first_line(text: str) -> str:
 
 def opens_with_remark(text: str) -> bool:
     """True if the text starts with a remark or label ("Here is the revised Part Two:") rather than story."""
-    line = first_line(text)
-    is_label = line.endswith(":") and len(line.split()) <= MAX_LABEL_WORDS and bool(LABEL_WORDS.search(line))
+    line = _plain(first_line(text)).lstrip("(").strip("*_ ")
+    is_label = (
+        len(line.split()) <= MAX_LABEL_WORDS
+        and bool(LABEL_WORDS.search(line))
+        and (line.endswith(":") or not re.search(r"[.!?\"\u201d]$", line))
+    )
     return bool(REMARK_OPENING.match(line)) or is_label
+
+
+def last_paragraph(text: str) -> str:
+    paragraphs = [p for p in re.split(r"\n\s*\n", text.strip()) if p.strip()]
+    return paragraphs[-1].strip() if paragraphs else ""
+
+
+def closes_with_remark(text: str) -> bool:
+    """True if one of the last two paragraphs is a remark about the revision ("In this revised version,
+    I've ...", "I made the following changes:" followed by a bullet list)."""
+    paragraphs = [p.strip() for p in re.split(r"\n\s*\n", text.strip()) if p.strip()]
+    for paragraph in paragraphs[-2:]:
+        if REMARK_CLOSING.match(_plain(paragraph)):
+            return True
+    return False
+
+
+def repeated_paragraphs(text: str) -> int:
+    """How many long paragraphs nearly repeat an earlier one (word similarity >= 0.8)."""
+    paragraphs = [p for p in re.split(r"\n\s*\n", text.strip()) if len(p.split()) >= MIN_PARAGRAPH_WORDS]
+    return sum(
+        any(similarity(p, earlier) >= REPEATED_PARAGRAPH_SIMILARITY for earlier in paragraphs[:i])
+        for i, p in enumerate(paragraphs)
+    )
 
 
 DRAFT_LENGTH_FLAG = 3.0  # drafts longer than this times the target are flagged for reading
@@ -455,6 +503,22 @@ def check_store(
     ]
     lines += ["", f"## Drafts and revisions that open with a remark or label: {len(preambles)}"]
     lines += [f"- {rid}: {line[:100]!r}" for rid, line in preambles]
+    story_texts = [
+        r
+        for r in records
+        if r["status"] == STATUS_OK and (r["stage"] == STAGE_CONTINUATION or r["stage"].startswith("R"))
+    ]
+    closings = [
+        (r["request_id"], last_paragraph(r["result"]["text"]))
+        for r in story_texts
+        if closes_with_remark(r["result"]["text"])
+    ]
+    lines += ["", f"## Drafts and revisions that end with a remark about the revision: {len(closings)}"]
+    lines += [f"- {rid}: {par[:120]!r}" for rid, par in closings]
+    loops = [(r["request_id"], repeated_paragraphs(r["result"]["text"])) for r in story_texts]
+    loops = [(rid, n) for rid, n in loops if n > MAX_REPEATED_PARAGRAPHS]
+    lines += ["", f"## Drafts and revisions that repeat whole paragraphs (2+ near-repeats): {len(loops)}"]
+    lines += [f"- {rid}: {n} paragraphs nearly repeat an earlier one" for rid, n in loops]
 
     # 9d. Revisions where the author declined to revise (soft; allowed by the letter-revision prompt
     # since 2026-11-18: "If you *really* think your draft needs no revisions, please say so briefly").

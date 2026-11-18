@@ -190,3 +190,43 @@ def test_revision_opening_with_a_remark_is_listed(tmp_path, canary_stories):
     revision["result"]["text"] = "Here is the revised Part Two:\n\n" + revision["result"]["text"]
     report = "\n".join(check_store(config, records, CANARY_KEYS).lines)
     assert "open with a remark or label: 1" in report and revision["request_id"] in report
+
+
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        (
+            "*(A note before the revision: the editor's letter seems to be written for a different manuscript.)*\n\nX.",
+            True,
+        ),
+        ("Based on the editor's letter, it appears that the story has shifted.", True),
+        ("After reviewing the editor's letter and my draft, I have decided to keep most of it.", True),
+        ("**Revised Part Two**\n\nShe left.", True),
+        ("Editor's letter primarily focuses on a different story.", True),
+        ("The letter lay on the table, unopened.", False),
+        ("After reading the letter twice, Dave burned it.", False),
+    ],
+)
+def test_opens_with_remark_widened(text, expected):
+    from swf.checks import opens_with_remark
+
+    assert opens_with_remark(text) is expected
+
+
+def test_closing_remarks_and_repeated_paragraphs():
+    from swf.checks import closes_with_remark, repeated_paragraphs
+
+    story = "She walked to the door and looked out at the rain for a long time, thinking of him."
+    assert closes_with_remark(story + "\n\nIn this revised version, I've tried to keep the tone of the original.")
+    assert closes_with_remark(
+        story + "\n\nI made the following changes:\n\n*   I tightened the pacing.\n*   I cut a scene."
+    )
+    assert closes_with_remark(story + "\n\nThese revisions aim to create a more nuanced portrayal.")
+    assert not closes_with_remark(story + "\n\nThe story of Diamond is one of hope and determination.")
+    assert not closes_with_remark(story + '\n\n"I made the following decision," he said, "to stay."')
+    paragraph = " ".join(
+        ["As she looked out the window, watching the sun set over a new landscape, she felt calm."] * 3
+    )
+    other = " ".join(["The kitchen smelled of bread and coffee, and the radio played an old song from her youth."] * 3)
+    assert repeated_paragraphs("\n\n".join([paragraph, other, paragraph, other])) == 2
+    assert repeated_paragraphs("\n\n".join([paragraph, other])) == 0
