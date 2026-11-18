@@ -39,6 +39,7 @@ COLUMNS = {
     "R2-R5 = revision with the craft/creativity/hermeneutic/author-note letter about this story; "
     "R2x-R5x = same, with the letter about the donor story; '+note' = editors also saw the author's note",
     "lens": "Editor type for editor stages and letter revisions (craft, creativity, hermeneutic, author_note)",
+    "role": "author (the model being tested) or editor (the fixed editor model that wrote the letter)",
     "donor_story_key": "For R2x-R5x: the story whose letter was used (sampled without replacement, outside "
     "the story's own prompt group)",
     "status": "ok | truncated (stopped at the output limit; never used downstream) | failed",
@@ -72,6 +73,7 @@ def to_rows(store: Path) -> list[dict]:
                 "story_key": r["story_key"],
                 "stage": r["stage"],
                 "lens": r["lens"] or "",
+                "role": r.get("role", "author"),
                 "donor_story_key": r["donor_story_key"] or "",
                 "status": r["status"],
                 "failure_reason": r["failure_reason"] or "",

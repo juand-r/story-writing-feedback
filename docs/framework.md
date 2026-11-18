@@ -60,7 +60,11 @@ model, because P0 (verbatim from Li et al.) contains only the story so far.
 
 ## 3. Models
 
-The same model writes the draft, plays all four editors, and revises.
+The model being tested (the author) writes the draft and the author's note and does every
+revision. **All editor letters come from one fixed editor model, Qwen3.8-27B** (JD 2026-11-17),
+with the open-model settings (temperature 1.2, top-p 0.95, thinking off). For Qwen3.8-27B as
+author, author and editor are the same model. The first canary (canary-v1) used each author as
+its own editor; it is kept as a test of the infrastructure.
 
 | Model | Open/closed | EQ-Bench creative-writing Elo | Runs on |
 |---|---|---|---|
@@ -79,8 +83,7 @@ feedback helps weak and strong writers differently.
 and novelty. **OPEN** — which model (e.g. a Gemini model, if a key is
 available). The three flattening measures themselves need no LLM judge.
 
-A second editing design (one fixed strong editor writes letters for every
-model's stories) was proposed and is deferred until the main design runs.
+
 
 ## 4. Conditions
 

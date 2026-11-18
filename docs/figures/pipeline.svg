@@ -24,8 +24,8 @@
   <!-- key -->
   <text x="20" y="34" font-size="15" font-weight="bold" fill="#8a3b00">M = the model being tested</text>
   <text x="20" y="54" font-size="13" fill="#444">One run per model (Opus 5.5, GPT-5.5,</text>
-  <text x="20" y="71" font-size="13" fill="#444">Qwen3.8, Gemma-4, Llama-3.1). Within a</text>
-  <text x="20" y="88" font-size="13" fill="#444">run, M is the author AND the editors.</text>
+  <text x="20" y="71" font-size="13" fill="#444">Qwen3.8, Gemma-4, Llama-3.1). The editors</text>
+  <text x="20" y="88" font-size="13" fill="#444">are always Qwen3.8-27B (fixed editor).</text>
 
   <!-- Story and split -->
   <rect class="grey" x="330" y="20" width="340" height="46" rx="10"/>
@@ -55,7 +55,7 @@
   <!-- 2. EDIT -->
   <rect x="20" y="335" width="965" height="215" rx="12" fill="#fdf1df" stroke="#e3bb7a"/>
   <text class="band" x="36" y="360">2. EDIT</text>
-  <text class="note" x="400" y="360">M plays four editors; all read Part One + D; only the last also reads N</text>
+  <text class="note" x="400" y="360">Qwen3.8-27B plays four editors; all read Part One + D; only the last also reads N</text>
   <!-- bus from D to the four editors -->
   <path d="M380,292 L380,378" stroke="#555" stroke-width="1.5" fill="none"/>
   <path d="M140,378 L860,378" stroke="#555" stroke-width="1.5" fill="none"/>

@@ -6,6 +6,10 @@ that lands in the reasoning field instead of the text, and a cut-off answer.
 
 Usage (project root):
     .venv/bin/python scripts/smoke_backend.py --config configs/canary/qwen3.8-27b.toml [--base-url URL]
+    .venv/bin/python scripts/smoke_backend.py --config configs/canary-v2/gpt-5.5.toml --role editor --base-url URL
+
+--role editor tests the config's fixed [editor] model instead of the author (--base-url then
+overrides the editor's address).
 
 Prints the settings sent and the first 600 characters of the answer. Exit code 1 on any problem.
 """
@@ -19,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from swf.data import load_tmas  # noqa: E402
 from swf.parse import word_count  # noqa: E402
-from swf.pipeline import FINISH_OK, load_config, make_backend  # noqa: E402
+from swf.pipeline import FINISH_OK, load_config, make_backend, make_editor_backend  # noqa: E402
 from swf.prompts import continuation_prompt  # noqa: E402
 from swf.types import ChatRequest  # noqa: E402
 
@@ -32,34 +36,47 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--config", type=Path, required=True)
     parser.add_argument("--base-url", help="vLLM server address, overriding the config")
+    parser.add_argument("--role", choices=("author", "editor"), default="author")
     args = parser.parse_args()
 
     config = load_config(args.config)
-    if args.base_url:
-        config = dataclasses.replace(config, backend_args={**config.backend_args, "base_url": args.base_url})
+    if args.role == "editor":
+        if config.editor is None:
+            parser.error("--role editor, but the config has no [editor]")
+        editor = config.editor
+        if args.base_url:
+            editor = dataclasses.replace(editor, backend_args={**editor.backend_args, "base_url": args.base_url})
+        config = dataclasses.replace(config, editor=editor)
+        model, sampling, backend_args = editor.model, editor.sampling, editor.backend_args
+        build = make_editor_backend
+    else:
+        if args.base_url:
+            config = dataclasses.replace(config, backend_args={**config.backend_args, "base_url": args.base_url})
+        model, sampling, backend_args = config.model, config.sampling, config.backend_args
+        build = make_backend
     story = next(s for s in load_tmas() if s.key == SMOKE_STORY)
     prompt = continuation_prompt(story.part_one, word_count(story.human_part_two))
     request = ChatRequest(
-        request_id=f"{SMOKE_STORY}|{config.model}|SMOKE",
+        request_id=f"{SMOKE_STORY}|{model}|SMOKE-{args.role}",
         system=prompt.system,
         user=prompt.user,
-        temperature=config.sampling.temperature,
-        top_p=config.sampling.top_p,
-        seed=config.sampling.seed,
-        max_tokens=config.sampling.max_tokens,
+        temperature=sampling.temperature,
+        top_p=sampling.top_p,
+        seed=sampling.seed,
+        max_tokens=sampling.max_tokens,
     )
-    [result] = make_backend(config).generate([request])
+    [result] = build(config).generate([request])
 
     problems = []
     if result.finish_reason != FINISH_OK:
         problems.append(f"finish_reason {result.finish_reason!r}")
     if not result.text.strip():
         problems.append("empty answer text (the answer may have gone to the reasoning field)")
-    is_open = "base_url" in config.backend_args
+    is_open = "base_url" in backend_args
     if is_open and (result.reasoning or any(m in result.text for m in THINK_MARKERS)):
         problems.append("thinking text from an open model that should not think")
 
-    print(f"model reported: {result.model}")
+    print(f"role: {args.role}; model reported: {result.model}")
     print(f"sent: {result.extra.get('sent_params')}")
     print(f"server max_model_len: {result.extra.get('server_max_model_len')}")
     print(f"finish: {result.finish_reason}; tokens in/out: {result.prompt_tokens}/{result.completion_tokens}")

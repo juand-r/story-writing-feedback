@@ -1,0 +1,43 @@
+# Canary v2 (fixed editor Qwen3.8-27B), Gemma-4-31B-it on mll (vLLM server inside scripts/vllm_mll_pair.sbatch).
+# Thinking OFF (JD 2026-11-17): Gemma-4 does not think unless asked; set explicitly anyway.
+model = "google/gemma-4-31B-it"
+store_path = "outputs/canary-v2/gemma-4-31b.jsonl"
+target_word_fraction = 0.4
+paragraph_window = 0.05
+mismatched_letters = true
+donor_seed = 0
+donor_groups_path = "annotations/tmas_prompt_groups.csv"
+editors_see_author_note = false
+
+# JD 2026-11-17: open models use temperature 1.2, top-p 0.95 (Li et al., Appendix B).
+[sampling]
+temperature = 1.2
+top_p = 0.95
+seed = 20261117
+
+[backend]
+factory = "swf.backends:make_backend"
+
+[backend.args]
+base_url = "http://localhost:8000/v1"
+revision = "518276fb130dc81caf9a4f772e65e63ef2526493"
+extra_body = { chat_template_kwargs = { enable_thinking = false } }
+
+# Fixed editor (JD 2026-11-17): Qwen3.8-27B writes every editor letter, with the open-model
+# settings (temperature 1.2, top-p 0.95, thinking off). It runs on mll; base_url is overridden
+# there with --editor-base-url.
+[editor]
+model = "Qwen/Qwen3.8-27B"
+
+[editor.sampling]
+temperature = 1.2
+top_p = 0.95
+seed = 20261117
+
+[editor.backend]
+factory = "swf.backends:make_backend"
+
+[editor.backend.args]
+base_url = "http://localhost:8001/v1"
+revision = "37561816e66b5b9153b1b64c10968c18c1e6f4a0"
+extra_body = { chat_template_kwargs = { enable_thinking = false } }

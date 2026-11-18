@@ -70,3 +70,20 @@ sentence); "high" gave 959 (987 with the sentence). No prompt or effort setting 
 the target. **Decision (JD): keep GPT's prompt identical to the other models' and correct for
 length in the analysis** (Li et al., Appendix G; `swf/metrics/length.py`). The trial code was
 removed; GPT keeps reasoning effort "medium".
+
+## 2026-11-17 — fixed editor: Qwen3.8-27B (JD)
+
+Every editor letter is written by Qwen3.8-27B (revision 37561816), whatever the author model,
+with temperature 1.2, top-p 0.95, thinking off, per-request seeds from base seed 20261117,
+`--max-model-len 32768`, `--generation-config vllm`, reasoning parser `qwen3`. Config: the
+`[editor]` section of `configs/canary-v2/*.toml`. Editor requests carry `|editor=<model>` in
+their id and `role: editor` in the record.
+
+How the runs are split (Qwen runs on mll; API keys stay on Spark):
+- Open authors (Llama, Gemma): one mll job (`scripts/vllm_mll_pair.sbatch`) with the author's
+  vLLM server and a Qwen editor server on separate GPUs (Llama 1 + Qwen 2 A40s; Gemma 4 + 2).
+- Qwen as author: one mll job, one Qwen server for both roles.
+- API authors (GPT-5.5, Opus 5.5): drafts and notes on Spark (`--phases draft`), letters in an
+  mll job (`--phases edit`, editor server only), revisions on Spark (`--phases revise`). The
+  canary-v1 drafts and notes are reused where the requests are identical (the pipeline refuses
+  a stored request that differs from the one it builds).
