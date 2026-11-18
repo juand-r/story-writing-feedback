@@ -24,10 +24,14 @@ PROJECT=/datastor2/jdr/Projects/story-writing-feedback
 source "$PROJECT/scripts/mll_env.sh"
 
 PYTHON=/datastor2/jdr/miniforge3/bin/python3.13
-ENV="$PROJECT/.venv-mll"
+# Overridable for a second environment (e.g. ENV_NAME=.venv-mll-tf58 TRANSFORMERS_VERSION=5.8.0,
+# built 2026-11-18 to test whether transformers 5.5.4 vs 5.8.0 changes Qwen3.8 output).
+ENV="$PROJECT/${ENV_NAME:-.venv-mll}"
 VLLM_VERSION=0.19.1
-TRANSFORMERS_VERSION=5.5.4
+TRANSFORMERS_VERSION=${TRANSFORMERS_VERSION:-5.5.4}
 GEMMA_SNAPSHOT=/datastor2/jdr/.cache/huggingface/hub/models--google--gemma-4-31B-it/snapshots/518276fb130dc81caf9a4f772e65e63ef2526493
+QWEN_SNAPSHOT=/datastor2/jdr/.cache/huggingface/hub/models--Qwen--Qwen3.8-27B/snapshots/37561816e66b5b9153b1b64c10968c18c1e6f4a0
+echo "env=$ENV transformers=$TRANSFORMERS_VERSION vllm=$VLLM_VERSION"
 
 echo "host=$(hostname) start=$(date -u +%FT%TZ)"
 if [ -e "$ENV" ]; then
@@ -58,7 +62,11 @@ for arch in ("Gemma4ForConditionalGeneration", "LlamaForCausalLM", "Qwen3_5ForCo
 assert "Gemma4ForConditionalGeneration" in archs, "vLLM lacks Gemma-4"
 cfg = AutoConfig.from_pretrained("$GEMMA_SNAPSHOT", local_files_only=True)
 print("Gemma-4 config loads:", type(cfg).__name__)
+assert transformers.__version__ == "$TRANSFORMERS_VERSION", transformers.__version__
+qcfg = AutoConfig.from_pretrained("$QWEN_SNAPSHOT", local_files_only=True)
+print("Qwen3.8 config loads:", type(qcfg).__name__)
 EOF
 
-"$ENV/bin/pip" freeze > "$PROJECT/logs/pip-freeze-mll.txt"
-echo "OK end=$(date -u +%FT%TZ); freeze in logs/pip-freeze-mll.txt"
+FREEZE="$PROJECT/logs/pip-freeze-$(basename "$ENV" | sed 's/^\.venv-//').txt"
+"$ENV/bin/pip" freeze > "$FREEZE"
+echo "OK end=$(date -u +%FT%TZ); freeze in $FREEZE"

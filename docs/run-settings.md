@@ -87,3 +87,37 @@ How the runs are split (Qwen runs on mll; API keys stay on Spark):
   mll job (`--phases edit`, editor server only), revisions on Spark (`--phases revise`). The
   canary-v1 drafts and notes are reused where the requests are identical (the pipeline refuses
   a stored request that differs from the one it builds).
+
+## 2026-11-18 — Qwen3.8-27B word salad: diagnosis before any settings change (JD)
+
+**What happened.** In canary v2, 16 Qwen-written answers turned into word salad (function-word
+share below 0.15 in some 200-word window): 9 of 80 letters and 7 of 53 Qwen-author texts. 3 of
+the 7 author texts had salad in their input already (revisions of the degenerate draft for
+story 010). One letter (craft letter for GPT-5.5's story 030) is garbage from its first token
+and never recovers (7,070 tokens of mixed scripts and code); every other letter starts "NOTES".
+
+**What we checked (no fault found yet).** Requests carry only temperature 1.2, top-p 0.95, a
+seed and `enable_thinking: false`. Server: bf16 weights, no quantization, KV cache bf16, prefix
+caching off, no speculative decoding (MTP), FlashAttention 2 for the 16 full-attention layers,
+Triton/FLA kernel for the 48 Gated DeltaNet (linear-attention) layers, CUDA graphs on, tensor
+parallel 2 on A40 (sm_86). Logs: no errors, no preemptions, at most 8 requests at once; one
+"format mismatch" warning that vLLM calls a false positive (PR #38255).
+
+**Deviations from the makers' advice.** Qwen's model card recommends, for thinking-off mode,
+temperature 0.7, top-p 0.8, top-k 20, presence penalty 1.5 (thinking mode: 1.0 / 0.95 / 20 / 0);
+we use 1.2 / 0.95 / no top-k / 0. The vLLM recipe asks for transformers >= 5.8.0; our mll
+environment has 5.5.4 (vLLM 0.19.1 reads Qwen's config with its own class, so transformers mainly
+affects the tokenizer and chat template).
+
+**Diagnosis (JD approved 2026-11-18), `scripts/diag/`:** the 16 failed prompts plus 3 normal
+letters (`configs/diag/qwen-degeneration-prompts.jsonl`, built by `build_degeneration_prompts.py`).
+1. Score: the model's probability and rank for every token of each stored answer (vLLM
+   `prompt_logprobs`, raw probabilities). A first token far outside the top-p 0.95 set means the
+   server, not the temperature, produced the garbage.
+2. Re-run each failed prompt at 1.2: 10 samples with 8 requests at once (as in the canary),
+   5 samples one at a time, 10 samples with `--enforce-eager`, 10 samples in a second
+   environment with transformers 5.8.0 (`.venv-mll-tf58`).
+3. Re-run at Qwen's recommended thinking-off settings, with and without presence penalty 1.5.
+4. CPU check: do the two environments give the same config, tokenizer and prompt tokens?
+Answers are capped at 4,096 tokens (diagnosis only; every original salad began by ~1,700 tokens).
+Outputs: `outputs/diag-qwen-degeneration/`. No experiment setting changes until JD decides.

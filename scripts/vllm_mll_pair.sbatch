@@ -15,6 +15,8 @@
 #   MAX_MODEL_LEN GENERATION_CONFIG VLLM_ENV
 # Optional (an open author on its own server):
 #   AUTHOR_MODEL AUTHOR_REVISION AUTHOR_TP AUTHOR_REASONING_PARSER
+# Optional: EDITOR_EXTRA_ARGS, extra vLLM flags for the editor server only (e.g. --enforce-eager,
+#   for diagnosis). Empty by default: experiment runs use none.
 # --gres must request exactly AUTHOR_TP + EDITOR_TP GPUs (the job checks). The author gets the
 # first AUTHOR_TP GPUs, the editor the next EDITOR_TP.
 #
@@ -84,16 +86,20 @@ echo "vllm_env=$VLLM_ENV vllm=$("$VLLM_ENV/bin/python" -c 'import importlib.meta
 echo "editor model=$EDITOR_MODEL revision=$EDITOR_REVISION tp=$EDITOR_TP gpus=$EDITOR_GPUS port=$EDITOR_PORT parser=$EDITOR_REASONING_PARSER"
 echo "author model=${AUTHOR_MODEL:-(none: API author, or same as editor)} revision=${AUTHOR_REVISION:-} tp=$AUTHOR_TP gpus=$AUTHOR_GPUS port=$AUTHOR_PORT"
 echo "max_model_len=$MAX_MODEL_LEN generation_config=$GENERATION_CONFIG gpu_mem_util=$GPU_MEM_UTIL (all GPUs: $ALL_GPUS)"
+EDITOR_EXTRA_ARGS=${EDITOR_EXTRA_ARGS:-}
+echo "editor extra args: ${EDITOR_EXTRA_ARGS:-(none)}"
 echo "pipeline command: $*"
 
 PIDS=()
-start_server() {  # name model revision tp parser gpus port
+start_server() {  # name model revision tp parser gpus port [extra vLLM args...]
   local name=$1 model=$2 revision=$3 tp=$4 parser=$5 gpus=$6 port=$7
+  shift 7
   local args=(-m vllm.entrypoints.openai.api_server --model "$model" --revision "$revision"
     --served-model-name "$model" --host 127.0.0.1 --port "$port" --tensor-parallel-size "$tp"
     --max-model-len "$MAX_MODEL_LEN" --gpu-memory-utilization "$GPU_MEM_UTIL"
     --generation-config "$GENERATION_CONFIG")
   [[ $parser == none ]] || args+=(--reasoning-parser "$parser")
+  args+=("$@")
   printf '%s server command: CUDA_VISIBLE_DEVICES=%s' "$name" "$gpus"; printf ' %q' "$VLLM_ENV/bin/python" "${args[@]}"; echo
   CUDA_VISIBLE_DEVICES=$gpus "$VLLM_ENV/bin/python" "${args[@]}" > "$REPO/logs/vllm_mll_pair_${SLURM_JOB_ID}_$name.log" 2>&1 &
   PIDS+=($!)
@@ -109,7 +115,8 @@ stop_servers() {
 }
 trap stop_servers EXIT
 
-start_server editor "$EDITOR_MODEL" "$EDITOR_REVISION" "$EDITOR_TP" "$EDITOR_REASONING_PARSER" "$EDITOR_GPUS" "$EDITOR_PORT"
+# shellcheck disable=SC2086  # EDITOR_EXTRA_ARGS is a list of flags, split on spaces on purpose
+start_server editor "$EDITOR_MODEL" "$EDITOR_REVISION" "$EDITOR_TP" "$EDITOR_REASONING_PARSER" "$EDITOR_GPUS" "$EDITOR_PORT" $EDITOR_EXTRA_ARGS
 [[ -z $AUTHOR_MODEL ]] || start_server author "$AUTHOR_MODEL" "$AUTHOR_REVISION" "$AUTHOR_TP" "$AUTHOR_REASONING_PARSER" "$AUTHOR_GPUS" "$AUTHOR_PORT"
 
 wait_healthy() {  # name port pid model
