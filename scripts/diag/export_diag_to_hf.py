@@ -27,6 +27,12 @@ REPO_URL = "https://github.com/juand-r/story-writing-feedback"
 # default limit for extra files is 2 MiB.
 EXTRA_MAX_BYTES = 20 * 1024 * 1024
 LICENSE = "cc-by-4.0"  # prompts contain Tell Me A Story text (CC-BY 4.0)
+MODEL = "Qwen/Qwen3.8-27B @ 37561816e66b5b9153b1b64c10968c18c1e6f4a0 (bf16, vLLM 0.19.1, TP 2 on A40)"
+DESCRIPTION = (
+    "Diagnosis of Qwen3.8-27B word salad in canary v2: the 16 failed prompts re-run under six "
+    "settings. Result: about 5-10% word salad at temperature 1.2 whatever the server setup; 0/130 at Qwen's "
+    "recommended thinking-off settings. Summary in extras/summary.md; plan and decision in docs/run-settings.md."
+)
 JOBS = "mll:127723 (main), 127724 (one at a time), 127725 (--enforce-eager), 127782 (transformers 5.8.0)"
 COLUMNS = {
     "condition": "Re-run setting: t1.2-c8 = temperature 1.2, top-p 0.95, 8 requests at once (as in canary v2); "
@@ -51,6 +57,11 @@ COLUMNS = {
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--dir", type=Path, required=True)
+    # Defaults: the Qwen diagnosis. The Llama settings diagnosis (2026-11-18) passes its own.
+    parser.add_argument("--dataset", default=DATASET)
+    parser.add_argument("--model", default=MODEL)
+    parser.add_argument("--job-id", default=JOBS)
+    parser.add_argument("--description", default=DESCRIPTION)
     args = parser.parse_args()
     KeyHandler.set_env_key()
     rows = []
@@ -79,12 +90,10 @@ def main() -> int:
     dataset = Dataset.from_list(rows)
     metadata = {
         "script_name": "scripts/diag/qwen_degeneration.py (jobs: scripts/diag/qwen_diag_job.sh)",
-        "model": "Qwen/Qwen3.8-27B @ 37561816e66b5b9153b1b64c10968c18c1e6f4a0 (bf16, vLLM 0.19.1, TP 2 on A40)",
-        "description": "Diagnosis of Qwen3.8-27B word salad in canary v2: the 16 failed prompts re-run under six "
-        "settings. Result: about 5-10% word salad at temperature 1.2 whatever the server setup; 0/130 at Qwen's "
-        "recommended thinking-off settings. Summary in extras/summary.md; plan and decision in docs/run-settings.md.",
+        "model": args.model,
+        "description": args.description,
         "experiment_name": EXPERIMENT,
-        "job_id": JOBS,
+        "job_id": args.job_id,
         "cluster": "mll",
         "artifact_status": "final",
         "canary": False,
@@ -93,13 +102,18 @@ def main() -> int:
         "hyperparameters": {"max_tokens": 4096, "see_column": "sent"},
     }
     tags = [EXPERIMENT, "diagnosis"]
-    readme = _generate_readme(dataset, DATASET, metadata, tags, get_org(), COLUMNS).replace(
+    readme = _generate_readme(dataset, args.dataset, metadata, tags, get_org(), COLUMNS).replace(
         "license: mit", f"license: {LICENSE}", 1
     )
     if f"license: {LICENSE}" not in readme:
         raise SystemExit("could not set the dataset licence in the README")
     repo_id = push_dataset_to_hub(
-        dataset=dataset, dataset_name=DATASET, metadata=metadata, tags=tags, column_descriptions=COLUMNS, readme=readme
+        dataset=dataset,
+        dataset_name=args.dataset,
+        metadata=metadata,
+        tags=tags,
+        column_descriptions=COLUMNS,
+        readme=readme,
     )
     back = load_dataset(repo_id, split="train")
     if len(back) != len(rows):
@@ -109,6 +123,8 @@ def main() -> int:
     bad = [key(r) for r in back if uploaded[key(r)] != r["model_response"]]
     if bad:
         raise SystemExit(f"{len(bad)} responses differ after reading back, e.g. {bad[:3]}")
+    if not (args.dir / "summary.md").exists():
+        raise SystemExit(f"{args.dir / 'summary.md'} missing: run the analysis script first")
     extras = (
         sorted(args.dir.glob("score-*.jsonl"))
         + sorted(args.dir.glob("hf-view-*.json"))
@@ -116,7 +132,7 @@ def main() -> int:
         + sorted(args.dir.glob("probe-*"))  # first-token probe (2026-11-18), when present
     )
     for extra in extras:
-        url = upload_file_to_repo(DATASET, str(extra), f"extras/{extra.name}", max_size_bytes=EXTRA_MAX_BYTES)
+        url = upload_file_to_repo(args.dataset, str(extra), f"extras/{extra.name}", max_size_bytes=EXTRA_MAX_BYTES)
         print(f"uploaded {extra} -> {url}")
     print(f"OK: {len(rows)} rows in https://huggingface.co/datasets/{repo_id}, verified by reading back")
     return 0
