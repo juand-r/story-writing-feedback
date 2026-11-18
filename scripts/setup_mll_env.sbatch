@@ -11,11 +11,13 @@
 #   transformers 5.5.4 - Gemma-4-31B-it's config.json names transformers 5.5.0.dev0;
 #                  the vLLM in the other mll env had 4.57.6, which has no Gemma-4 config.
 # The environment is refused if it already exists, so a rerun never overwrites it.
+# Time limit: the first attempt (job 127154, 1 h) timed out while pip was still
+# downloading; downloads from mll ran at well under 1 MB/s with long stalls.
 #SBATCH --job-name=swf-setup-env
 #SBATCH --partition=allnodes
 #SBATCH --cpus-per-task=8
 #SBATCH --mem=32G
-#SBATCH --time=01:00:00
+#SBATCH --time=04:00:00
 #SBATCH --output=/datastor2/jdr/Projects/story-writing-feedback/logs/setup_mll_env_%j.log
 set -euo pipefail
 PROJECT=/datastor2/jdr/Projects/story-writing-feedback
@@ -34,9 +36,13 @@ if [ -e "$ENV" ]; then
 fi
 
 "$PYTHON" -m venv "$ENV"
-"$ENV/bin/pip" install --quiet "vllm==$VLLM_VERSION" "transformers==$TRANSFORMERS_VERSION"
+# Not --quiet: each "Collecting"/"Downloading" line shows in the log, so a slow job can be told
+# apart from a stuck one.
+echo "pip install vllm start=$(date -u +%FT%TZ)"
+"$ENV/bin/pip" install --progress-bar off "vllm==$VLLM_VERSION" "transformers==$TRANSFORMERS_VERSION"
+echo "pip install vllm done=$(date -u +%FT%TZ)"
 # Pipeline client libraries, same pins as requirements.txt.
-"$ENV/bin/pip" install --quiet "openai==3.54.0" "anthropic==2.10.0" "pytest==9.2.0"
+"$ENV/bin/pip" install --progress-bar off "openai==3.54.0" "anthropic==2.10.0" "pytest==9.2.0"
 "$ENV/bin/pip" check
 
 "$ENV/bin/python" - <<EOF
