@@ -161,3 +161,32 @@ def test_letters_with_other_scripts_are_listed(tmp_path, canary_stories):
     result = check_store(config, records, CANARY_KEYS)
     report = "\n".join(result.lines)
     assert "non-Latin scripts (CJK, Cyrillic, Arabic, ...): 1" in report and letter["request_id"] in report
+
+
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        ("Revised Part Two:\n\nShe left.", True),
+        ("Here is the revised Part Two, incorporating the editor's suggestions:\n\nShe left.", True),
+        ("Here's the revised Part Two, approximately 643 words long.", True),
+        ("Given the editor's suggestions and the context of your story, I will revise Part Two.", True),
+        ("Sure, here it is.", True),
+        ("Lily didn't move. She didn't look away.", False),
+        ("Sure enough, the rain came.", False),
+        ('"Here is your coffee," she said.', False),
+        ("Dave stood frozen in the darkness:", False),
+        ("I will never forget that night.", False),
+    ],
+)
+def test_opens_with_remark(text, expected):
+    from swf.checks import opens_with_remark
+
+    assert opens_with_remark(text) is expected
+
+
+def test_revision_opening_with_a_remark_is_listed(tmp_path, canary_stories):
+    config, records = run(tmp_path, canary_stories)
+    revision = next(r for r in records if r["stage"] == "R2")
+    revision["result"]["text"] = "Here is the revised Part Two:\n\n" + revision["result"]["text"]
+    report = "\n".join(check_store(config, records, CANARY_KEYS).lines)
+    assert "open with a remark or label: 1" in report and revision["request_id"] in report

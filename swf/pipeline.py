@@ -36,7 +36,7 @@ from typing import Any, Protocol
 
 from swf.backends.base import BatchGenerationError, vllm_extra_body
 from swf.data import DEFAULT_DATA_DIR, PARAGRAPH_SEP, TMAS_SPLITS, load_tmas
-from swf.degeneration import is_degenerate, min_function_word_share
+from swf.degeneration import degeneration_scores, is_degenerate
 from swf.donors import assign_donors, load_groups
 from swf.parse import (
     REQUIRED_LETTER_HEADINGS,
@@ -584,7 +584,7 @@ def _editor_checks(lens: Lens, part_one: str, draft: str) -> Callable[[str], dic
     def checks(text: str) -> dict[str, Any]:
         # Word salad first: a degenerate answer is discarded and rewritten, whether or not it parses.
         if is_degenerate(text):
-            raise DegenerateLetterError(f"lowest function-word share {min_function_word_share(text):.2f}")
+            raise DegenerateLetterError(degeneration_scores(text))
         letter = extract_letter(text)
         headings = check_letter_headings(letter, lens)
         story = part_one + PARAGRAPH_SEP + draft

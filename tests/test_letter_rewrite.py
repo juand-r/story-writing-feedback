@@ -147,3 +147,20 @@ def test_checker_catches_a_revision_given_a_discarded_letter(tmp_path, stories):
     result = check_store(config, list(records.values()), KEYS)
     assert any("does not contain the usable letter" in h for h in result.hard)
     assert Lens(revision["lens"]) is Lens.CRAFT
+
+
+def test_word_salad_at_the_very_end_is_caught():
+    from swf.degeneration import is_degenerate, min_function_word_share, min_short_window_share
+
+    prose = "She walked to the door and looked out at the rain, and then she sat down by the fire. " * 12
+    salad = "insistence disclosures subsrif concept happening totale positivity sufficient basis helm bt nearby "
+    salad += "appeals pressed nou styling notice concurrent lenders injected united punishment Interview Internet"
+    assert not is_degenerate(prose)
+    salad = (salad + " ") * 2  # 52 salad words, like the end of Llama sample 17 at temperature 1.2
+    text = prose + salad  # ~210 words of prose, then 52 salad words: the 200-word windows average it away
+    assert min_function_word_share(text) >= 0.15
+    assert min_short_window_share(text) < 0.11 and is_degenerate(text)
+    # The last 200-word window now reaches the final word (it used to stop up to 49 words short).
+    words = (prose * 2).split()
+    tail_salad = " ".join(words[:251]) + " " + " ".join(["zork"] * 49)
+    assert min_function_word_share(tail_salad) < min_function_word_share(" ".join(words[:300]))

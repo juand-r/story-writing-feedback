@@ -32,6 +32,8 @@ from swf.degeneration import (  # noqa: F401  (re-exported: scripts import them 
     FUNCTION_WORD_STEP,
     FUNCTION_WORD_WINDOW,
     FUNCTION_WORDS,
+    degeneration_scores,
+    is_degenerate,
     min_function_word_share,
 )
 from swf.donors import assign_donors, load_groups
@@ -71,6 +73,26 @@ def foreign_chars(text: str) -> int:
     """Characters outside the Latin scripts and general punctuation (CJK, Cyrillic, Arabic, Thai, ...).
     Guillemets (used for quotations in letters) are Latin-1 and do not count."""
     return sum(ord(c) > LATIN_END and ord(c) not in GENERAL_PUNCTUATION for c in text)
+
+
+REMARK_OPENING = re.compile(
+    r"^\s*(here is|here's|here are|below is|(sure|certainly|of course|okay)[,!.]|"
+    r"given the (editor|letter|note|suggestion|feedback)|(the )?revised (version of )?part two)",
+    re.IGNORECASE,
+)
+LABEL_WORDS = re.compile(r"\b(part two|revis\w*|draft|version|editor|letter)\b", re.IGNORECASE)
+MAX_LABEL_WORDS = 12  # a short first line ending in ":" that names the text is a label, not story
+
+
+def first_line(text: str) -> str:
+    return text.strip().split("\n", 1)[0].strip()
+
+
+def opens_with_remark(text: str) -> bool:
+    """True if the text starts with a remark or label ("Here is the revised Part Two:") rather than story."""
+    line = first_line(text)
+    is_label = line.endswith(":") and len(line.split()) <= MAX_LABEL_WORDS and bool(LABEL_WORDS.search(line))
+    return bool(REMARK_OPENING.match(line)) or is_label
 
 
 DRAFT_LENGTH_FLAG = 3.0  # drafts longer than this times the target are flagged for reading
@@ -405,10 +427,9 @@ def check_store(
             continue  # failed records (including word-salad letters) are reported in section 1
         if r["request_id"] in discarded_ids:
             continue  # a word-salad letter written before 2026-11-18 and since replaced
-        share = min_function_word_share(r["result"]["text"])
-        if share < DEGENERATE_FUNCTION_WORD_SHARE:
+        if is_degenerate(r["result"]["text"]):
             degenerate.append(r["request_id"])
-            hard.append(f"{r['request_id']}: degenerate text (lowest function-word share {share:.2f})")
+            hard.append(f"{r['request_id']}: degenerate text ({degeneration_scores(r['result']['text'])})")
     lines += ["", f"## Degenerate (word-salad) texts: {len(degenerate)}"]
 
     # 9a. Characters from non-Latin scripts in any text, letters included (soft). Qwen warns its
@@ -417,6 +438,19 @@ def check_store(
     mixed = [(rid, n) for rid, n in mixed if n >= MIN_FOREIGN_CHARS]
     lines += ["", f"## Texts with characters from non-Latin scripts (CJK, Cyrillic, Arabic, ...): {len(mixed)}"]
     lines += [f"- {rid}: {n} such characters" for rid, n in mixed]
+
+    # 9c. Drafts and revisions that open with a remark or label instead of story text (soft; the
+    # prompts forbid it). Added 2026-11-18: 19 of 45 Llama revisions at 0.6 / 0.9 began like
+    # "Here is the revised Part Two, incorporating the editor's suggestions:".
+    preambles = [
+        (r["request_id"], first_line(r["result"]["text"]))
+        for r in records
+        if r["status"] == STATUS_OK
+        and (r["stage"] == STAGE_CONTINUATION or r["stage"].startswith("R"))
+        and opens_with_remark(r["result"]["text"])
+    ]
+    lines += ["", f"## Drafts and revisions that open with a remark or label: {len(preambles)}"]
+    lines += [f"- {rid}: {line[:100]!r}" for rid, line in preambles]
 
     # 9b. Other degeneration signs (soft) on drafts and revisions.
     lines += ["", "## Texts flagged for reading (repetition or non-ASCII)"]

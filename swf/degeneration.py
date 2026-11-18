@@ -15,19 +15,53 @@ FUNCTION_WORDS = frozenset(
 FUNCTION_WORD_WINDOW = 200
 FUNCTION_WORD_STEP = 50
 DEGENERATE_FUNCTION_WORD_SHARE = 0.15
+# Added 2026-11-18 (data validator): salad confined to the last sentence or two is averaged away
+# in a 200-word window, so 50-word windows are checked too. Calibration: of 1,040 known-good texts
+# (GPT-5.5, Opus 5.5, canary-v3 letters and texts, recommended-setting diagnosis runs) none has a
+# 50-word window below 0.14 (structured letter NOTES are lowest); end-of-text salad scored 0.00-0.10.
+SHORT_WINDOW = 50
+SHORT_STEP = 10
+DEGENERATE_SHORT_WINDOW_SHARE = 0.11
+
+
+def _words(text: str) -> list[str]:
+    return re.findall(r"[a-z']+", text.lower())
+
+
+def _min_window_share(words: list[str], window: int, step: int) -> float:
+    """Lowest function-word share over windows of `window` words, stepping by `step`; the last
+    window always ends at the last word (before 2026-11-18 up to step-1 final words were skipped)."""
+    if len(words) <= window:
+        return sum(w in FUNCTION_WORDS for w in words) / max(len(words), 1)
+    starts = list(range(0, len(words) - window + 1, step))
+    if starts[-1] != len(words) - window:
+        starts.append(len(words) - window)
+    return min(sum(w in FUNCTION_WORDS for w in words[i : i + window]) / window for i in starts)
 
 
 def min_function_word_share(text: str) -> float:
     """Lowest share of function words over sliding 200-word windows (whole text if shorter)."""
-    words = re.findall(r"[a-z']+", text.lower())
-    if len(words) <= FUNCTION_WORD_WINDOW:
-        return sum(w in FUNCTION_WORDS for w in words) / max(len(words), 1)
-    return min(
-        sum(w in FUNCTION_WORDS for w in words[i : i + FUNCTION_WORD_WINDOW]) / FUNCTION_WORD_WINDOW
-        for i in range(0, len(words) - FUNCTION_WORD_WINDOW + 1, FUNCTION_WORD_STEP)
-    )
+    return _min_window_share(_words(text), FUNCTION_WORD_WINDOW, FUNCTION_WORD_STEP)
+
+
+def min_short_window_share(text: str) -> float:
+    """Lowest share of function words over sliding 50-word windows (catches salad at the very end).
+    Texts shorter than 50 words return 1.0 (too short to judge this way)."""
+    words = _words(text)
+    if len(words) < SHORT_WINDOW:
+        return 1.0
+    return _min_window_share(words, SHORT_WINDOW, SHORT_STEP)
 
 
 def is_degenerate(text: str) -> bool:
-    """True if some 200-word stretch of the text is word salad."""
-    return min_function_word_share(text) < DEGENERATE_FUNCTION_WORD_SHARE
+    """True if the text contains word salad: a 200-word stretch under 15% function words, or a
+    50-word stretch under 11%."""
+    return (
+        min_function_word_share(text) < DEGENERATE_FUNCTION_WORD_SHARE
+        or min_short_window_share(text) < DEGENERATE_SHORT_WINDOW_SHARE
+    )
+
+
+def degeneration_scores(text: str) -> str:
+    """Both scores, for reports."""
+    return f"200-word share {min_function_word_share(text):.2f}, 50-word share {min_short_window_share(text):.2f}"
