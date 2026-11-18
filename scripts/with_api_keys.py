@@ -12,5 +12,10 @@ from key_handler import KeyHandler
 
 if len(sys.argv) < 2:
     raise SystemExit(__doc__)
+# Fill in only keys missing from the environment: a key already set in the shell wins. (key_handler's
+# OpenAI key was out of date on 2026-11-18 and overwrote a working one, which broke the scoring.)
+before = dict(os.environ)
 KeyHandler.set_env_key()
+for name, value in before.items():
+    os.environ[name] = value
 os.execvp(sys.argv[1], sys.argv[1:])
