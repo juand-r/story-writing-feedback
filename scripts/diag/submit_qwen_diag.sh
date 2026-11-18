@@ -3,14 +3,23 @@
 #   env      : CPU job, build .venv-mll-tf58 (vllm 0.19.1 + transformers 5.8.0)
 #   compare  : CPU job, compare the two environments' view of Qwen (needs env)
 #   main | serial | eager | tf58 : GPU jobs (2 A40s), see scripts/diag/qwen_diag_job.sh
-# Usage (project root): scripts/diag/submit_qwen_diag.sh <part> [--after <jobid>]
+# Usage (project root): scripts/diag/submit_qwen_diag.sh <part> [--after <jobid>] [--exclude <nodes>]
+#   --exclude: avoid nodes, e.g. one whose shared disk is saturated (job 127726 sat 50 min in an
+#   NFS wait on slurm-node-004 before vLLM printed anything).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 REMOTE=/datastor2/jdr/Projects/story-writing-feedback
 rev() { awk -F'\t' -v m="$1" '$1 == m {r = $2} END {print r}' docs/models.lock; }
 PART=${1:?part}
-DEPENDENCY=""
-if [[ ${2:-} == --after ]]; then DEPENDENCY="--dependency=afterok:${3:?--after needs a job id}"; fi
+DEPENDENCY=""; EXCLUDE=""
+shift
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --after) DEPENDENCY="--dependency=afterok:${2:?--after needs a job id}"; shift 2 ;;
+    --exclude) EXCLUDE="--exclude=${2:?--exclude needs node names}"; shift 2 ;;
+    *) echo "unknown option $1" >&2; exit 2 ;;
+  esac
+done
 scripts/sync_to_mll.sh
 raca ssh mll "mkdir -p $REMOTE/outputs/diag-qwen-degeneration"
 case "$PART" in
@@ -27,5 +36,5 @@ MODEL=Qwen/Qwen3.8-27B; REVISION=$(rev "$MODEL")
 raca ssh mll "cd $REMOTE && \
   EDITOR_MODEL=$MODEL EDITOR_REVISION=$REVISION EDITOR_TP=2 EDITOR_REASONING_PARSER=qwen3 \
   EDITOR_EXTRA_ARGS='$EXTRA' MAX_MODEL_LEN=32768 GENERATION_CONFIG=vllm VLLM_ENV=$ENV_DIR \
-  sbatch --job-name=swf-diag-$PART --time=06:00:00 --gres=gpu:nvidia-A40:2 $DEPENDENCY \
+  sbatch --job-name=swf-diag-$PART --time=06:00:00 --gres=gpu:nvidia-A40:2 $DEPENDENCY $EXCLUDE \
   scripts/vllm_mll_pair.sbatch bash scripts/diag/qwen_diag_job.sh $PART"
