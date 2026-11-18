@@ -307,3 +307,39 @@ Settings now differ by model: Qwen3.8-27B (editor and author) 0.7 / 0.8 / top-k 
 penalty 1.5; Llama-3.1-8B 0.6 / 0.9; Gemma-4-31B-it 1.2 / 0.95 (no word salad seen); GPT-5.5 and
 Opus 5.5 API defaults. Every record stores what was sent (`sent_params`); the analysis must report
 the settings per model. The held canary-v2 Llama job (127379, at 1.2 / 0.95) stays on hold (JD).
+
+## Correction 2026-11-18 — the word-salad test missed salad at the end of a text
+
+Found by the data validator. The test's 200-word windows stepped by 50 words and stopped short of
+the end (up to 49 final words were never examined), and salad confined to the last sentence or
+two was averaged away. Fixed in `swf/degeneration.py`: the last window now ends at the last word,
+and any 50-word window under 11% function words also counts (0 of 1,040 known-good texts fall
+under 14%). The pipeline (letter rewriting) and the checker use the new test. Numbers above were
+measured with the old test; recomputed (all diagnosis summaries and both diagnosis datasets were
+regenerated and re-uploaded):
+
+| Result | Old test | New test |
+|---|---|---|
+| Qwen at 1.2, 8 at once (clean prompts) | 13/130 | 16/130 |
+| Qwen at 1.2, one at a time | 5/65 | 6/65 |
+| Qwen at 1.2, --enforce-eager | 11/130 | 14/130 |
+| Qwen at 1.2, transformers 5.8.0 | 7/130 | 10/130 |
+| Qwen at recommended settings (both variants) | 0/130 | 0/130 (unchanged) |
+| Llama drafts at 1.2 | 96/100 | 97/100 (the validator judged 2 more as breaking down in their last sentence) |
+| Llama drafts at 0.6 / 0.9 | 0/100 | 0/100 (unchanged) |
+| Canary v2: Qwen's letters | 9/80 | 11/80 |
+| Canary v3: every text, every author | 0 | 0 (unchanged) |
+
+Both decisions (Qwen at its recommended settings, Llama at 0.6 / 0.9) rest on the unchanged rows.
+
+## Findings 2026-11-18 — canary v3 data validation (for the analysis; no settings changed)
+
+- **Llama revisions often open with a remark or label** ("Here is the revised Part Two,
+  incorporating the editor's suggestions:"): 19 of 45; its drafts do not. The prompts forbid it.
+  The checker now lists such openings (`opens_with_remark`). Left in, they would distort the
+  measures; how to handle them (strip the first line before measuring, or not) is open.
+- **Llama ignores the revision length limit** (±10% of the draft): 38 of 45 revisions are outside
+  it (0.74–1.68x). Qwen's matched revisions also run long (12 of 20 over +10%, up to 1.28x).
+- **Copying with a mismatched letter:** Qwen 20/20 R2x–R5x at similarity >= 0.983 (13 identical);
+  Gemma 17/20 at >= 0.95 (5 identical). Qwen's R1: 5/5 >= 0.976.
+- Settings, letter routing, donors, quotations and truncation all passed (validator report).
