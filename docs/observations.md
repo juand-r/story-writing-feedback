@@ -66,3 +66,22 @@ on the same stories. It is not run; that is JD's call.
 **Follow-up 2026-11-18:** JD changed both revision prompts to ask for real revisions (letter
 revisions may instead decline briefly, with a reason): `docs/run-settings.md`, "Decision 2026-11-18 —
 revision prompts". Canary v4 measures the copy rates again under the new prompts.
+
+**Result 2026-11-18 — canary v4 (new revision prompts; `scripts/compare_copy_rates.py`).** The
+"make real revisions" sentences did not change Qwen's or Gemma's behaviour. Revisions at
+similarity >= 0.95 to the draft (exact copies in brackets):
+
+| Author | R1 v3 → v4 | R2x–R5x (letter about another story) v3 → v4 |
+|---|---|---|
+| Qwen3.8-27B | 5/5 (1) → 5/5 (1) | 20/20 (13) → 20/20 (12) |
+| Gemma-4-31B | 1/5 (0) → 2/5 (0) | 17/20 (3) → 17/20 (6) |
+| Opus 5.5 | 0/5 → 0/5 | 2/20 → 0/20 |
+| Llama-3.1-8B | 0/5 → 0/5 | 0/20 → 0/20 |
+| GPT-5.5 | 0/5 → 0/5 | 0/20 → 0/20 |
+
+No author used the new option to decline briefly (0 declined revisions in all five stores). The
+prompt reached Qwen as intended (stored request of `test/example_020|Qwen/Qwen3.8-27B|R1` contains
+the sentence; settings as configured) and Qwen still returned the draft character for character.
+In P3/P4 the instructions come first and ~1,600 words of story, draft and note (or letter) follow;
+whether moving the instruction after the draft would change this is untested. Matched-letter
+revisions are unaffected for every author. Llama's remark openings: 24 of 45 revisions (v3: 19).

@@ -370,3 +370,9 @@ test run (canary v4) reuses drafts, notes and letters from canary v3 and writes 
 Also fixed today after the red-team review: 50-word salad windows now move one word at a time with
 a 0.09 cutoff (Qwen at 1.2, 8 at once: 15/130, not 16/130; all other rows of the correction table
 unchanged).
+
+**Result 2026-11-18 — canary v4** (jobs 128031–128033 on mll, GPT-5.5 and Opus 5.5 on Spark;
+datasets `latkes/story-writing-feedback-canary-v4-*`): all five authors 75/75 ok, 0 hard failures,
+0 word salad, 0 declined revisions. The new revision sentences did not reduce copying by Qwen or
+Gemma (`docs/observations.md`, result 2026-11-18). GPT-5.5 and Opus 5.5 changed their drafts more
+than in v3. Llama: 24/45 revisions open with a remark or label.
