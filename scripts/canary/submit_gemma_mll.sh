@@ -1,7 +1,8 @@
 #!/bin/bash
 # From Spark: copy the committed code to mll (checksummed), then submit the Gemma-4 canary job.
 # Settings from docs/run-settings.md; the vLLM environment from scripts/setup_mll_env.sbatch.
-# After the job: scripts/canary/harvest_gemma_mll.sh <job-id> (download, check, measure, upload).
+# After the job: scripts/canary/harvest_mll.sh gemma-4-31b <job-id> (download, check, measure, upload).
+# (Superseded by scripts/canary/submit_mll.sh gemma; kept because job 127308 was submitted with it.)
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 scripts/sync_to_mll.sh

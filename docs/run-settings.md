@@ -47,3 +47,15 @@ Choices I made to carry these settings out (not separate research decisions):
   the full run, record such errors as failed records instead.
 - At most 8 requests run at once by default (`max_concurrency` in `[backend.args]`);
   measure throughput in the canary before sizing the full run.
+
+## 2026-11-17 — open models moved to mll for the canary (JD)
+
+The Spark GPU is unavailable: the running kernel (6.17.0-1029-nvidia) has no NVIDIA driver
+module (only 6.17.0-1014 has one; package `linux-modules-nvidia-580-open-6.17.0-1029-nvidia`
+not installed). JD will fix the driver later. Until then Llama-3.1-8B and Qwen3.8-27B run on
+mll like Gemma-4, in `.venv-mll` (vLLM 0.19.1), with the same settings: `--max-model-len 32768`,
+`--generation-config vllm`, temperature 1.2, top-p 0.95, thinking off. Tensor parallel: Llama 1
+A40, Qwen 2, Gemma 4. Scripts: `scripts/canary/submit_mll.sh`, `mll_job.sh`, `harvest_mll.sh`;
+Qwen's weights are downloaded to mll with `scripts/download_model_mll.sbatch` at the pinned
+revision. Note: the Spark container has a different vLLM (0.17.1); if the full run uses both
+machines for the same model, results would mix two vLLM versions.

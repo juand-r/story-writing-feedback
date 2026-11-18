@@ -6,6 +6,11 @@ Data hashes: `docs/data.lock`.
 
 ## Spark (DGX Spark, aarch64, GB10 GPU)
 
+**GPU unavailable since at least 2026-11-17:** the running kernel 6.17.0-1029-nvidia has no
+NVIDIA driver module (`nvidia-smi` cannot reach the driver). Fix (needs sudo):
+`sudo apt install linux-modules-nvidia-580-open-6.17.0-1029-nvidia && sudo modprobe nvidia`,
+or reboot into a kernel that has the module. Open models run on mll until then.
+
 - **Project code, tests, flattening measures, API models:** `.venv/` in the
   project root, Python 3.12. Install with `pip install -r requirements.txt`
   (torch must be the CPU build; see the comment in `requirements.txt`).

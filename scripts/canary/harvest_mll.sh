@@ -1,14 +1,15 @@
 #!/bin/bash
-# From Spark, after the mll Gemma canary job has finished: download its result store and logs,
+# From Spark, after an mll canary job has finished: download its result store and logs,
 # then check, measure and upload it exactly as the Spark and API canaries do.
 #
-# Usage (project root on Spark): scripts/canary/harvest_gemma_mll.sh <slurm-job-id>
+# Usage (project root on Spark): scripts/canary/harvest_mll.sh llama-3.1-8b|qwen3.8-27b|gemma-4-31b <slurm-job-id>
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-JOB=${1:?usage: $0 <slurm-job-id>}
+NAME=${1:?usage: $0 <name> <slurm-job-id>}
+JOB=${2:?usage: $0 <name> <slurm-job-id>}
 REMOTE=/datastor2/jdr/Projects/story-writing-feedback
-CONFIG=configs/canary/gemma-4-31b.toml
-NAME=gemma-4-31b
+CONFIG=configs/canary/$NAME.toml
+[[ -f $CONFIG ]] || { echo "FATAL: no $CONFIG" >&2; exit 1; }
 MAX_MODEL_LEN=32768   # docs/run-settings.md
 STORIES=$(cat configs/canary/stories.txt)
 : "${OPENAI_API_KEY:?OPENAI_API_KEY is not set (thematic-motion embeddings)}"
