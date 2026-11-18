@@ -33,7 +33,7 @@ LICENSE = "cc-by-4.0"  # the Tell Me A Story texts in the prompts are CC-BY 4.0
 REPO_URL = "https://github.com/juand-r/story-writing-feedback"
 
 COLUMNS = {
-    "request_id": "Unique id: '<story_key>|<model>|<stage>[|donor=<story_key>]'",
+    "request_id": "Unique id: '<story_key>|<author model>|<stage>[|donor=<story_key>][|editor=<editor model>]'",
     "story_key": "Tell Me A Story story: '<split>/<example_id>'",
     "stage": "P0 = draft (continuation); P1 = author's note; E_<lens> = editor; R1 = self-revision; "
     "R2-R5 = revision with the craft/creativity/hermeneutic/author-note letter about this story; "

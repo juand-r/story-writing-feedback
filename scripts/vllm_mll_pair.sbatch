@@ -30,7 +30,8 @@ export HF_HUB_OFFLINE=1  # weights must already be downloaded; never fetch insid
 export TMPDIR=/datastor2/jdr/tmp
 check_no_home
 
-HEALTH_TIMEOUT_S=${HEALTH_TIMEOUT_S:-2400}
+# Loading from /datastor2 is slow (Gemma-4 alone took ~22 min in job 127308), and this job loads two models.
+HEALTH_TIMEOUT_S=${HEALTH_TIMEOUT_S:-5400}
 HEALTH_POLL_S=10
 STOP_GRACE_S=60
 PORT_BASE=20000
@@ -68,7 +69,8 @@ export PATH=$VLLM_ENV/bin:$PATH
 export LD_LIBRARY_PATH=/datastor2/jdr/miniforge3/lib:${LD_LIBRARY_PATH:-}
 mkdir -p "$REPO/logs" "$TMPDIR"
 GPU_MEM_UTIL=${GPU_MEM_UTIL:-0.90}
-EDITOR_PORT=$((PORT_BASE + SLURM_JOB_ID % PORT_SPAN))
+# Two ports per job, never shared with the job before or after it (consecutive ids can share a node).
+EDITOR_PORT=$((PORT_BASE + 2 * (SLURM_JOB_ID % (PORT_SPAN / 2))))
 AUTHOR_PORT=$((EDITOR_PORT + 1))
 
 echo "=== $(date -Is) job $SLURM_JOB_ID on $(hostname)"
@@ -105,17 +107,19 @@ trap stop_servers EXIT
 start_server editor "$EDITOR_MODEL" "$EDITOR_REVISION" "$EDITOR_TP" "$EDITOR_REASONING_PARSER" "$EDITOR_GPUS" "$EDITOR_PORT"
 [[ -z $AUTHOR_MODEL ]] || start_server author "$AUTHOR_MODEL" "$AUTHOR_REVISION" "$AUTHOR_TP" "$AUTHOR_REASONING_PARSER" "$AUTHOR_GPUS" "$AUTHOR_PORT"
 
-wait_healthy() {  # name port pid
+wait_healthy() {  # name port pid model
   local deadline=$((SECONDS + HEALTH_TIMEOUT_S))
-  until curl -sf "http://127.0.0.1:$2/health" >/dev/null; do
+  # Healthy = our process is alive AND the port serves our model (not another job's server).
+  until kill -0 "$3" 2>/dev/null && curl -sf "http://127.0.0.1:$2/health" >/dev/null \
+      && curl -sf "http://127.0.0.1:$2/v1/models" | grep -qF "\"$4\""; do
     kill -0 "$3" 2>/dev/null || { tail -n 60 "$REPO/logs/vllm_mll_pair_${SLURM_JOB_ID}_$1.log" >&2; die "$1 server exited before becoming healthy"; }
     (( SECONDS < deadline )) || { tail -n 60 "$REPO/logs/vllm_mll_pair_${SLURM_JOB_ID}_$1.log" >&2; die "$1 server not healthy after ${HEALTH_TIMEOUT_S}s"; }
     sleep "$HEALTH_POLL_S"
   done
   echo "=== $(date -Is) $1 server healthy on port $2"
 }
-wait_healthy editor "$EDITOR_PORT" "${PIDS[0]}"
-[[ -z $AUTHOR_MODEL ]] || wait_healthy author "$AUTHOR_PORT" "${PIDS[1]}"
+wait_healthy editor "$EDITOR_PORT" "${PIDS[0]}" "$EDITOR_MODEL"
+[[ -z $AUTHOR_MODEL ]] || wait_healthy author "$AUTHOR_PORT" "${PIDS[1]}" "$AUTHOR_MODEL"
 
 export SWF_EDITOR_BASE_URL=http://127.0.0.1:$EDITOR_PORT/v1
 if [[ -n $AUTHOR_MODEL ]]; then export SWF_VLLM_BASE_URL=http://127.0.0.1:$AUTHOR_PORT/v1

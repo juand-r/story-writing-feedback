@@ -173,3 +173,51 @@ def test_letter_lens_check_still_uses_the_editor_letter(tmp_path, stories):
     )
     result = check_store(config, records_of(config.store_path), KEYS)
     assert result.passed, result.hard  # 1 of 20 letters failing is allowed and its revisions are excused
+
+
+def test_check_catches_letters_or_texts_from_the_wrong_model(tmp_path, stories):
+    config = make_config(tmp_path)
+    run_pipeline(stories, FakeBackend(AUTHOR), config, editor_backend=FakeBackend(EDITOR))
+    records = records_of(config.store_path)
+    letter = next(r for r in records if r["role"] == ROLE_EDITOR)
+    revision = next(r for r in records if r["stage"] == "R3")
+    letter["result"]["model"] = AUTHOR
+    revision["result"]["model"] = EDITOR
+    hard = check_store(config, records, KEYS).hard
+    assert len(hard) == 2 and all("written by" in h for h in hard)
+    revision["result"]["model"] = AUTHOR
+    letter["result"]["model"] = EDITOR
+    letter["role"] = ROLE_AUTHOR
+    assert any("role 'author'" in h for h in check_store(config, records, KEYS).hard)
+
+
+def test_reparsed_letter_is_not_left_as_a_problem(tmp_path, stories, monkeypatch):
+    import swf.pipeline as pipeline_module
+
+    config = make_config(tmp_path)
+    real = pipeline_module._editor_checks
+
+    def strict(lens, part_one, draft):
+        inner = real(lens, part_one, draft)
+
+        def checks(text):
+            if lens is Lens.CREATIVITY:
+                raise pipeline_module.LetterParseError("too strict")
+            return inner(text)
+
+        return checks
+
+    monkeypatch.setattr(pipeline_module, "_editor_checks", strict)
+    run_pipeline(stories, FakeBackend(AUTHOR), config, editor_backend=FakeBackend(EDITOR))
+    monkeypatch.setattr(pipeline_module, "_editor_checks", real)
+    summary = run_pipeline(stories, FakeBackend(AUTHOR), config, editor_backend=FakeBackend(EDITOR))
+    assert summary.counts["E_creativity"]["reparsed"] == 5
+    assert summary.counts["E_creativity"]["failed"] == 0
+    assert summary.n_problems == 0, summary.render()
+
+
+def test_edit_phase_before_any_draft_defers_rather_than_fails(tmp_path, stories):
+    config = make_config(tmp_path)
+    summary = run_pipeline(stories, None, config, editor_backend=FakeBackend(EDITOR), phases=(PHASE_EDIT,))
+    assert summary.n_problems == 5 * 4  # editors are skipped: they need drafts, which do not exist
+    assert summary.counts["P1"]["deferred"] == 5

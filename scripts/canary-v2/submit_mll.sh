@@ -28,6 +28,13 @@ DEPENDENCY=""
 if [[ ${2:-} == --after ]]; then DEPENDENCY="--dependency=afterok:${3:?--after needs a job id}"; fi
 [[ -n $EDITOR_REVISION ]] || { echo "FATAL: no revision for $EDITOR_MODEL in docs/models.lock" >&2; exit 1; }
 GPUS=$((AUTHOR_TP + EDITOR_TP))
+# Every config's revisions must match docs/models.lock (author's, and the editor's).
+for cfg in ${JOB_ARGS}; do
+  [[ $cfg == *.toml ]] || continue
+  while read -r model revision; do
+    [[ $(rev "$model") == "$revision" ]] || { echo "FATAL: $cfg: $model revision $revision differs from docs/models.lock" >&2; exit 1; }
+  done < <(awk -F'"' '/^model = /{m=$2} /^revision = /{print m, $2}' "$cfg")
+done
 
 scripts/sync_to_mll.sh
 raca ssh mll "mkdir -p $REMOTE/outputs/canary-v2"

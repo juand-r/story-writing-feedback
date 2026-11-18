@@ -24,12 +24,12 @@ set +e
 CHECK_STATUS=$?
 .venv/bin/python scripts/measure_run.py --config "$CONFIG" --out-dir "outputs/canary-v2/measures/$NAME"
 MEASURE_STATUS=$?
+EXTRAS=(--extra-file "outputs/canary-v2/check_$NAME.md")
+(( MEASURE_STATUS != 0 )) || EXTRAS+=(--extra-file "outputs/canary-v2/measures/$NAME/per_text.csv" \
+  --extra-file "outputs/canary-v2/measures/$NAME/per_condition.csv")  # never upload stale scores
 /home/jdr/raca/.tools-venv/bin/python scripts/export_run_to_hf.py --store "outputs/canary-v2/$NAME.jsonl" \
   --dataset "story-writing-feedback-canary-v2-$NAME" --config-file "$CONFIG" \
-  --job-id "mll:$JOB" --cluster mll --status partial --canary --server-args-file "$ARGS_FILE" \
-  --extra-file "outputs/canary-v2/check_$NAME.md" \
-  --extra-file "outputs/canary-v2/measures/$NAME/per_text.csv" \
-  --extra-file "outputs/canary-v2/measures/$NAME/per_condition.csv"
+  --job-id "mll:$JOB" --cluster mll --status partial --canary --server-args-file "$ARGS_FILE" "${EXTRAS[@]}"
 UPLOAD_STATUS=$?
 set -e
 echo "check exit $CHECK_STATUS, measures exit $MEASURE_STATUS, upload exit $UPLOAD_STATUS"

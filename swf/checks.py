@@ -28,6 +28,7 @@ from dataclasses import dataclass, field
 from swf.backends.models import MODEL_SPECS
 from swf.donors import assign_donors, load_groups
 from swf.pipeline import (
+    EDITOR_PREFIX,
     LETTER_PARSE_FAILURE,
     ROLE_AUTHOR,
     ROLE_EDITOR,
@@ -195,7 +196,27 @@ def check_store(
     if excused:
         lines.append(f"revisions not run because their letter failed to parse: {sorted(excused)}")
 
-    # 3. Settings actually sent; every wrong key is reported.
+    # 3a. Which model wrote each record: letters from the editor (or the author, if no [editor]),
+    # everything else from the author; the role, the request id and the reported model must agree.
+    for r in records:
+        is_letter = r["stage"] in editor_stage_set
+        want_role = ROLE_EDITOR if (is_letter and config.editor is not None) else ROLE_AUTHOR
+        want_model = config.editor.model if want_role == ROLE_EDITOR else config.model
+        role = r.get("role", ROLE_AUTHOR)
+        has_editor_tag = f"|{EDITOR_PREFIX}" in r["request_id"]
+        problems = []
+        if role != want_role:
+            problems.append(f"role {role!r} (expected {want_role!r})")
+        if has_editor_tag != (want_role == ROLE_EDITOR) or (
+            want_role == ROLE_EDITOR and not r["request_id"].endswith(f"|{EDITOR_PREFIX}{want_model}")
+        ):
+            problems.append("request id editor tag does not match")
+        if r["result"]["model"] != want_model:
+            problems.append(f"written by {r['result']['model']!r} (expected {want_model!r})")
+        if problems:
+            hard.append(f"{r['request_id']}: " + "; ".join(problems))
+
+    # 3b. Settings actually sent; every wrong key is reported.
     for r in records:
         sent = r["result"]["extra"].get("sent_params", {})
         wrong = [
@@ -295,9 +316,10 @@ def check_store(
         quotes = [q for r in ok for q in r["checks"]["letter_quotations_in_story"]]
         found = sum(q["verbatim_ignoring_whitespace"] for q in quotes)
         words = [len(r["checks"]["letter"].split()) for r in ok]
+        headings_ok = sum(bool(r["checks"].get("letter_headings", {}).get("ok")) for r in ok)
         lines.append(
             f"- {lens.value}: {len(recs)} letters, {len(ok)} parsed; quotations found in the story: "
-            f"{found}/{len(quotes)}; letter words: {words}"
+            f"{found}/{len(quotes)}; all required headings in order: {headings_ok}/{len(ok)}; letter words: {words}"
         )
         if lens is Lens.AUTHOR_NOTE:
             labels = Counter()

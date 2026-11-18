@@ -318,6 +318,15 @@ class Summary:
         if detail is not None:
             self.problems.append(f"{stage} {outcome}: {detail}")
 
+    def resolve(self, stage: str, outcome: str, request_id: str) -> None:
+        """Withdraw one counted problem for a request that was recovered (e.g. a re-parsed letter)."""
+        prefix = f"{stage} {outcome}: {request_id}:"
+        matches = [p for p in self.problems if p.startswith(prefix)]
+        if len(matches) != 1:
+            raise ValueError(f"expected one {outcome!r} problem for {request_id}, found {len(matches)}")
+        self.problems.remove(matches[0])
+        self.counts[stage][outcome] -= 1
+
     @property
     def n_problems(self) -> int:
         """Number of truncated, failed or skipped jobs (including cached failures)."""
@@ -612,7 +621,10 @@ def run_pipeline(
     jobs = []
     for story in stories:
         if story.key not in drafts:
-            skip(STAGE_AUTHOR_NOTE, story, "no usable draft")
+            if run_draft or rid(story, STAGE_CONTINUATION) in store.records:
+                skip(STAGE_AUTHOR_NOTE, story, "no usable draft")
+            else:
+                summary.add(STAGE_AUTHOR_NOTE, OUTCOME_DEFERRED)  # the draft phase has not run yet
             continue
         prompt = author_note_prompt(story.part_one, drafts[story.key])
         jobs.append(Job(_make_request(rid(story, STAGE_AUTHOR_NOTE), prompt, sampling), STAGE_AUTHOR_NOTE, story.key))
@@ -658,6 +670,7 @@ def run_pipeline(
                 except LetterParseError:
                     continue
                 letters[(story.key, lens)] = checks["letter"]
+                summary.resolve(editor_stages[lens], record["status"], record["request_id"])
                 summary.add(editor_stages[lens], OUTCOME_REPARSED)  # counted, not a problem
 
     # Revisions: R1, R2–R5 and (optionally) R2x–R5x, one generate call.
@@ -672,7 +685,10 @@ def run_pipeline(
             stages += list(mismatched_stages.values())
         if story.key not in drafts:
             for stage in stages:
-                skip(stage, story, "no usable draft")
+                if run_revise:
+                    skip(stage, story, "no usable draft")
+                else:
+                    summary.add(stage, OUTCOME_DEFERRED)  # revise phase not run now
             continue
         draft = drafts[story.key]
         n_draft_words = word_count(draft)
