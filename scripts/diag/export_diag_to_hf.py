@@ -110,7 +110,10 @@ def main() -> int:
     if bad:
         raise SystemExit(f"{len(bad)} responses differ after reading back, e.g. {bad[:3]}")
     extras = (
-        sorted(args.dir.glob("score-*.jsonl")) + sorted(args.dir.glob("hf-view-*.json")) + [args.dir / "summary.md"]
+        sorted(args.dir.glob("score-*.jsonl"))
+        + sorted(args.dir.glob("hf-view-*.json"))
+        + [args.dir / "summary.md"]
+        + sorted(args.dir.glob("probe-*"))  # first-token probe (2026-11-18), when present
     )
     for extra in extras:
         url = upload_file_to_repo(DATASET, str(extra), f"extras/{extra.name}", max_size_bytes=EXTRA_MAX_BYTES)
