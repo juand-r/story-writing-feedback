@@ -1,9 +1,9 @@
-"""Upload one model's result store to HuggingFace (one config per model), then read it back.
+"""Upload one model's result store to HuggingFace (one dataset per model), then read it back.
 
 Run with the RACA tools venv (it has hf_utility and datasets), never inside a vLLM process:
     /home/jdr/raca/.tools-venv/bin/python scripts/export_run_to_hf.py \
-        --store outputs/canary-v1/llama-3.1-8b.jsonl --dataset story-writing-feedback-canary-v1 \
-        --config-name llama-3.1-8b --config-file configs/canary/llama-3.1-8b.toml \
+        --store outputs/canary-v1/llama-3.1-8b.jsonl --dataset story-writing-feedback-canary-v1-llama-3.1-8b \
+        --config-file configs/canary/llama-3.1-8b.toml \
         --job-id spark:local --cluster spark --status partial --canary
 
 Every record becomes one row with the full prompt and the full, unmodified response
@@ -86,8 +86,9 @@ def to_rows(store: Path) -> list[dict]:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--store", type=Path, required=True)
-    parser.add_argument("--dataset", required=True, help="dataset name, must start with the experiment slug")
-    parser.add_argument("--config-name", required=True, help="one config per model, e.g. llama-3.1-8b")
+    parser.add_argument(
+        "--dataset", required=True, help="dataset name (one per model), must start with the experiment slug"
+    )
     parser.add_argument("--config-file", type=Path, required=True, help="the run config, stored in the README")
     parser.add_argument("--job-id", required=True)
     parser.add_argument("--cluster", required=True)
@@ -105,7 +106,6 @@ def main() -> int:
     repo_id = push_dataset_to_hub(
         dataset=Dataset.from_list(rows),
         dataset_name=args.dataset,
-        config_name=args.config_name,
         metadata={
             "script_name": "scripts/export_run_to_hf.py (pipeline: python -m swf.pipeline)",
             "model": rows[0]["model"],
@@ -121,17 +121,17 @@ def main() -> int:
             "run_config": args.config_file.read_text(encoding="utf-8"),
             "input_datasets": ["google-deepmind/tell_me_a_story (CC-BY 4.0)"],
         },
-        tags=[EXPERIMENT, "canary" if args.canary else "run", args.config_name],
+        tags=[EXPERIMENT, "canary" if args.canary else "run"],
         column_descriptions=COLUMNS,
     )
-    back = load_dataset(repo_id, args.config_name, split="train")
+    back = load_dataset(repo_id, split="train")
     if len(back) != len(rows):
         raise SystemExit(f"read back {len(back)} rows, uploaded {len(rows)}")
     uploaded = {r["request_id"]: r["model_response"] for r in rows}
     mismatched = [r["request_id"] for r in back if uploaded[r["request_id"]] != r["model_response"]]
     if mismatched:
         raise SystemExit(f"{len(mismatched)} responses differ after reading back, e.g. {mismatched[:3]}")
-    print(f"OK: {len(rows)} rows in https://huggingface.co/datasets/{repo_id} (config {args.config_name}), verified")
+    print(f"OK: {len(rows)} rows in https://huggingface.co/datasets/{repo_id}, verified by reading back")
     return 0
 
 

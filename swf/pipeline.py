@@ -22,6 +22,7 @@ CLI: ``python -m swf.pipeline --config run.toml --split test --first-n 3``.
 
 import argparse
 import dataclasses
+import hashlib
 import importlib
 import json
 import os
@@ -92,6 +93,8 @@ FINISH_TRUNCATED = "length"
 STATUS_OK = "ok"
 STATUS_TRUNCATED = "truncated"
 STATUS_FAILED = "failed"
+SEED_BYTES = 8
+SEED_MODULUS = 2**31 - 1  # vLLM accepts any non-negative int; keep it in signed 32-bit range
 LETTER_PARSE_FAILURE = "letter parse error"
 OUTCOME_REPARSED = "reparsed"  # summary outcome: a stored rejected letter now parses
 
@@ -115,7 +118,7 @@ class SamplingConfig:
 
     temperature: float | None = None  # None: not sent, provider default
     top_p: float | None = None
-    seed: int | None = None
+    seed: int | None = None  # base seed; each request gets request_seed(seed, request_id)
     max_tokens: int | None = None  # None = the model's full output limit
 
 
@@ -313,6 +316,16 @@ def request_id(story_key: str, model: str, stage: str, donor_story_key: str | No
     return ID_SEPARATOR.join(parts)
 
 
+def request_seed(base_seed: int, rid: str) -> int:
+    """A per-request seed: reproducible from (base seed, request id), different for every request.
+
+    One shared seed would make every condition draw the same random numbers; deriving the
+    seed from the request id keeps runs reproducible while the requests sample independently.
+    """
+    digest = hashlib.sha256(f"{base_seed}{ID_SEPARATOR}{rid}".encode()).digest()
+    return int.from_bytes(digest[:SEED_BYTES], "big") % SEED_MODULUS
+
+
 def _make_request(rid: str, prompt: Prompt, sampling: SamplingConfig) -> ChatRequest:
     return ChatRequest(
         request_id=rid,
@@ -320,7 +333,7 @@ def _make_request(rid: str, prompt: Prompt, sampling: SamplingConfig) -> ChatReq
         user=prompt.user,
         temperature=sampling.temperature,
         top_p=sampling.top_p,
-        seed=sampling.seed,
+        seed=None if sampling.seed is None else request_seed(sampling.seed, rid),
         max_tokens=sampling.max_tokens,
     )
 

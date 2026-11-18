@@ -44,7 +44,8 @@ def _is_letter_heading(line: str) -> bool:
 
 
 def _is_notes_heading(line: str) -> bool:
-    return line.strip(_HEADING_DECORATION) == NOTES_HEADING
+    # Case-insensitive on purpose: "Notes:" after the letter must not reach the author either.
+    return line.strip(_HEADING_DECORATION).upper() == NOTES_HEADING
 
 
 def extract_letter(response: str) -> str:

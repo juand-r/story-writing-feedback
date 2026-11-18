@@ -93,7 +93,7 @@ SERVER_ARGS=(
 [[ $REASONING_PARSER == none ]] || SERVER_ARGS+=(--reasoning-parser "$REASONING_PARSER")
 # Extra server flags, space-separated, e.g. VLLM_EXTRA_ARGS="--seed 0"
 read -r -a EXTRA <<< "${VLLM_EXTRA_ARGS:-}"
-SERVER_ARGS+=("${EXTRA[@]}")
+SERVER_ARGS+=(${EXTRA[@]+"${EXTRA[@]}"})  # safe for an empty array under set -u on bash < 4.4
 printf 'server command: %q ' "$VLLM_ENV/bin/python" "${SERVER_ARGS[@]}"; echo
 
 "$VLLM_ENV/bin/python" "${SERVER_ARGS[@]}" > "$SERVER_LOG" 2>&1 &

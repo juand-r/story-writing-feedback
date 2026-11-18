@@ -29,6 +29,7 @@ from swf.pipeline import (
     load_config,
     main,
     request_id,
+    request_seed,
     run_pipeline,
     stage_names,
 )
@@ -89,7 +90,8 @@ def test_end_to_end_three_real_stories(tmp_path, stories):
         p0 = ids[request_id(story.key, MODEL, STAGE_CONTINUATION)]["result"]["request"]
         assert f"approximately {word_count(story.human_part_two)} words" in p0["user"]
         assert p0["user"].endswith("STORY SO FAR:\n" + story.part_one)
-        assert p0["temperature"] == 1.0 and p0["top_p"] == 0.95 and p0["seed"] == 7 and p0["max_tokens"] is None
+        assert p0["temperature"] == 1.0 and p0["top_p"] == 0.95 and p0["max_tokens"] is None
+        assert p0["seed"] == request_seed(7, request_id(story.key, MODEL, STAGE_CONTINUATION))
 
         draft = ids[request_id(story.key, MODEL, STAGE_CONTINUATION)]["result"]["text"]
         note = ids[request_id(story.key, MODEL, STAGE_AUTHOR_NOTE)]["result"]["text"]
@@ -483,3 +485,16 @@ def test_base_url_flag_overrides_config_and_refuses_api_models(tmp_path):
     config_path.write_text(CONFIG_TOML.format(store=tmp_path / "s.jsonl"), encoding="utf-8")
     with pytest.raises(SystemExit):
         main(["--config", str(config_path), "--split", "test", "--first-n", "2", "--base-url", "http://x:1/v1"])
+
+
+def test_each_request_gets_its_own_reproducible_seed(tmp_path, stories):
+    from swf.pipeline import request_seed
+
+    config = make_config(tmp_path)
+    run_pipeline(stories, FakeBackend(MODEL), config)
+    records = read_store(config.store_path)
+    seeds = [r["result"]["request"]["seed"] for r in records]
+    assert len(set(seeds)) == len(seeds)  # all different
+    for r in records:
+        assert r["result"]["request"]["seed"] == request_seed(config.sampling.seed, r["request_id"])
+    assert request_seed(7, "a") == request_seed(7, "a") != request_seed(8, "a")

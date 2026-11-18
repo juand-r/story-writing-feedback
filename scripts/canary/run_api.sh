@@ -19,7 +19,20 @@ esac
 
 echo "=== $(date -Is) smoke test"
 .venv/bin/python scripts/smoke_backend.py --config "$CONFIG" | tee "logs/canary_smoke_$NAME.log"
+# The pipeline exits non-zero if any job failed or was skipped (e.g. one letter did not parse).
+# The check and the upload must still run, so the outputs can be read.
+set +e
 echo "=== $(date -Is) pipeline on $STORIES"
 .venv/bin/python -m swf.pipeline --config "$CONFIG" --story-keys "$STORIES" 2>&1 | tee "logs/canary_pipeline_$NAME.log"
+PIPELINE_STATUS=${PIPESTATUS[0]}
 echo "=== $(date -Is) check"
 .venv/bin/python scripts/check_run.py --config "$CONFIG" --report "outputs/canary-v1/check_$NAME.md"
+CHECK_STATUS=$?
+echo "=== $(date -Is) upload to HuggingFace (separate process, after the model server work)"
+/home/jdr/raca/.tools-venv/bin/python scripts/export_run_to_hf.py --store "outputs/canary-v1/$NAME.jsonl" \
+  --dataset "story-writing-feedback-canary-v1-$NAME" --config-file "$CONFIG" \
+  --job-id "spark:canary-$NAME" --cluster api --status partial --canary
+UPLOAD_STATUS=$?
+set -e
+echo "pipeline exit $PIPELINE_STATUS, check exit $CHECK_STATUS, upload exit $UPLOAD_STATUS"
+[[ $PIPELINE_STATUS -eq 0 && $CHECK_STATUS -eq 0 && $UPLOAD_STATUS -eq 0 ]]

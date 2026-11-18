@@ -23,8 +23,12 @@ Choices I made to carry these settings out (not separate research decisions):
   and top-p above apply. With the default (`auto`), vLLM would also apply each
   model's own `generation_config.json` (e.g. top_k = 20 for Qwen3.8, top_k = 64 for
   Gemma-4), which would change the sampling JD did not ask for.
-- **Seed 20261117** is sent with every open-model request, for reproducibility. The
-  APIs get no seed (Anthropic has none; OpenAI's is not guaranteed).
+- **Seeds** (open models): base seed 20261117; each request gets its own seed derived
+  from the base seed and its request id (`swf.pipeline.request_seed`), so runs are
+  reproducible but different requests do not share random numbers. (Changed the same
+  day after red-team review 2: one shared seed would have given every condition the
+  same random draws.) The APIs get no seed (Anthropic has none; OpenAI's is not
+  guaranteed).
 - **Opus 5.5 thinking text**: API default ("omitted"), so no thinking text is
   returned. "summarized" would return a summary at the same cost; not used.
 - **Output length**: no `max_tokens` is sent to vLLM, so each model may use the
