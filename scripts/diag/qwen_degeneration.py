@@ -9,6 +9,10 @@ score     Feed each stored answer back to the server with its original prompt an
           at temperature 1.2 cannot have produced it.
 generate  Re-run every prompt N times with given sampling settings and concurrency, and record
           whether each answer is word salad (swf.checks.min_function_word_share < 0.15).
+          Options added 2026-11-18: --model and --chat-template-kwargs (other models, e.g. Llama),
+          --kinds / --request-ids (which prompts), --logprobs N (record every generated token's id,
+          probability and the model's top-N alternatives) and --show-special-tokens (keep hidden
+          control tokens in the text and return token ids), for the first-token probe.
 
 Outputs are append-only JSONL; a rerun skips (prompt, condition, sample) rows already written.
 Answers are capped at --max-tokens (default 4096): this is a diagnosis, not experiment data,
@@ -169,13 +173,55 @@ def sample_seed(request_id: str, condition: str, sample: int) -> int:
     return int(digest[:8], 16)
 
 
+def token_id(token: str) -> int:
+    """'token_id:123' (vLLM return_tokens_as_token_ids) -> 123."""
+    prefix = "token_id:"
+    if not token.startswith(prefix):
+        raise ValueError(f"expected {prefix}<id>, got {token!r}")
+    return int(token[len(prefix) :])
+
+
+def token_records(logprobs: dict) -> list[dict]:
+    """Every generated token: id, probability (raw model probability, before temperature/top-p),
+    whether it is among the model's top-N, its rank there, and the top-N alternatives."""
+    records = []
+    for entry in logprobs["content"]:
+        top = [[token_id(t["token"]), round(t["logprob"], 4)] for t in entry["top_logprobs"]]
+        chosen = token_id(entry["token"])
+        ranks = [i for i, (tid, _) in enumerate(top, start=1) if tid == chosen]
+        records.append(
+            {
+                "id": chosen,
+                "logprob": round(entry["logprob"], 4),
+                "rank_in_top": ranks[0] if ranks else None,
+                "top": top,
+            }
+        )
+    return records
+
+
 def cmd_generate(args: argparse.Namespace) -> int:
-    rows = [r for r in load_rows(args.prompts) if r["kind"] == "degenerate"]
+    kinds = set(args.kinds.split(","))
+    rows = [r for r in load_rows(args.prompts) if r["kind"] in kinds]
+    if args.request_ids:
+        wanted = args.request_ids.split(",")
+        rows = [r for r in rows if r["request_id"] in wanted]
+        if len(rows) != len(wanted):
+            raise SystemExit(f"found {len(rows)} of {len(wanted)} requested prompts")
+    if not rows:
+        raise SystemExit("no prompts selected")
     done = done_keys(args.out, ("request_id", "condition", "sample"))
     jobs = [(row, i) for row in rows for i in range(args.samples) if (row["request_id"], args.condition, i) not in done]
     out = Appender(args.out)
     sampling = {"temperature": args.temperature, "top_p": args.top_p}
-    extra = {"chat_template_kwargs": CHAT_TEMPLATE_KWARGS}
+    extra = {}
+    template_kwargs = json.loads(args.chat_template_kwargs)
+    if template_kwargs:
+        extra["chat_template_kwargs"] = template_kwargs
+    if args.logprobs:
+        extra.update(logprobs=True, top_logprobs=args.logprobs)
+    if args.show_special_tokens:
+        extra.update(skip_special_tokens=False, return_tokens_as_token_ids=True)
     if args.top_k is not None:
         extra["top_k"] = args.top_k
     if args.presence_penalty is not None:
@@ -190,7 +236,7 @@ def cmd_generate(args: argparse.Namespace) -> int:
     def one(job: tuple[dict, int]) -> None:
         row, i = job
         body = {
-            "model": MODEL,
+            "model": args.model,
             "messages": messages_of(row),
             "max_tokens": args.max_tokens,
             "seed": sample_seed(row["request_id"], args.condition, i),
@@ -220,6 +266,7 @@ def cmd_generate(args: argparse.Namespace) -> int:
                 "min_function_word_share": round(share, 4),
                 "salad": share < DEGENERATE_FUNCTION_WORD_SHARE,
                 "seconds": round(time.time() - started, 1),
+                "tokens": token_records(choice["logprobs"]) if args.logprobs else None,
             }
         )
         print(
@@ -253,6 +300,16 @@ def main() -> int:
     g.add_argument("--samples", type=int, required=True)
     g.add_argument("--concurrency", type=int, required=True)
     g.add_argument("--max-tokens", type=int, default=4096)
+    g.add_argument("--model", default=MODEL)
+    g.add_argument(
+        "--chat-template-kwargs",
+        default=json.dumps(CHAT_TEMPLATE_KWARGS),
+        help="JSON; '{}' sends none (models without a thinking switch, e.g. Llama)",
+    )
+    g.add_argument("--kinds", default="degenerate", help="comma-separated prompt kinds to run")
+    g.add_argument("--request-ids", help="comma-separated request ids (default: all of the chosen kinds)")
+    g.add_argument("--logprobs", type=int, default=0, help="record every token with the model's top-N (max 20)")
+    g.add_argument("--show-special-tokens", action="store_true")
     args = parser.parse_args()
     if not args.base_url:
         raise SystemExit("--base-url not given and SWF_EDITOR_BASE_URL not set")

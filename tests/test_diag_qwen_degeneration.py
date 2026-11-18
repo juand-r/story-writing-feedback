@@ -62,12 +62,31 @@ class FakeVLLM(BaseHTTPRequestHandler):
             return self._send({"choices": [{"text": "x", "prompt_logprobs": plp}]})
         if self.path == "/v1/chat/completions":
             text = SALAD if "salad" in data["messages"][-1]["content"] else NORMAL
-            return self._send(
-                {
-                    "choices": [{"message": {"content": text}, "finish_reason": "stop"}],
-                    "usage": {"completion_tokens": 123},
+            choice = {"message": {"content": text}, "finish_reason": "stop"}
+            if data.get("logprobs"):
+                assert data["return_tokens_as_token_ids"] is True and data["skip_special_tokens"] is False
+                # Token 1: id 9 (not in the top list, i.e. outside top-N); token 2: id 5 = rank 1.
+                choice["logprobs"] = {
+                    "content": [
+                        {
+                            "token": "token_id:9",
+                            "logprob": -24.0,
+                            "top_logprobs": [
+                                {"token": "token_id:5", "logprob": -0.03},
+                                {"token": "token_id:7", "logprob": -4.0},
+                            ],
+                        },
+                        {
+                            "token": "token_id:5",
+                            "logprob": -0.1,
+                            "top_logprobs": [
+                                {"token": "token_id:5", "logprob": -0.1},
+                                {"token": "token_id:9", "logprob": -3.0},
+                            ],
+                        },
+                    ]
                 }
-            )
+            return self._send({"choices": [choice], "usage": {"completion_tokens": 123}})
         self.send_error(404)
 
 
@@ -239,3 +258,108 @@ def test_generate_fails_loudly_on_server_error(prompts, tmp_path):
         ]
     )
     assert proc.returncode != 0
+
+
+def test_generate_probe_records_tokens_and_selects_prompts(server, prompts, tmp_path):
+    out = tmp_path / "probe.jsonl"
+    proc = run(
+        [
+            "generate",
+            "--prompts",
+            str(prompts),
+            "--out",
+            str(out),
+            "--base-url",
+            server,
+            "--condition",
+            "probe",
+            "--temperature",
+            "1.2",
+            "--top-p",
+            "0.95",
+            "--samples",
+            "2",
+            "--concurrency",
+            "2",
+            "--max-tokens",
+            "30",
+            "--request-ids",
+            "s1|Q|E_craft|editor=Q",
+            "--logprobs",
+            "20",
+            "--show-special-tokens",
+        ]
+    )
+    assert proc.returncode == 0, proc.stderr
+    rows = [json.loads(line) for line in out.read_text().splitlines()]
+    assert len(rows) == 2 and {r["request_id"] for r in rows} == {"s1|Q|E_craft|editor=Q"}
+    first, second = rows[0]["tokens"]
+    assert first == {"id": 9, "logprob": -24.0, "rank_in_top": None, "top": [[5, -0.03], [7, -4.0]]}
+    assert second["id"] == 5 and second["rank_in_top"] == 1
+    sent = rows[0]["sent"]
+    assert sent["max_tokens"] == 30 and sent["top_logprobs"] == 20 and sent["logprobs"] is True
+
+
+def test_generate_other_model_without_template_kwargs(server, prompts, tmp_path):
+    out = tmp_path / "llama.jsonl"
+    proc = run(
+        [
+            "generate",
+            "--prompts",
+            str(prompts),
+            "--out",
+            str(out),
+            "--base-url",
+            server,
+            "--condition",
+            "rec",
+            "--temperature",
+            "0.6",
+            "--top-p",
+            "0.9",
+            "--samples",
+            "1",
+            "--concurrency",
+            "1",
+            "--model",
+            "meta-llama/Llama-3.1-8B-Instruct",
+            "--chat-template-kwargs",
+            "{}",
+            "--kinds",
+            "control",
+        ]
+    )
+    assert proc.returncode == 0, proc.stderr
+    rows = [json.loads(line) for line in out.read_text().splitlines()]
+    assert [r["request_id"] for r in rows] == ["s3|Q|E_craft|editor=Q"]
+    assert (
+        "chat_template_kwargs" not in rows[0]["sent"] and rows[0]["sent"]["model"] == "meta-llama/Llama-3.1-8B-Instruct"
+    )
+    assert rows[0]["tokens"] is None
+
+
+def test_generate_refuses_unknown_request_id(server, prompts, tmp_path):
+    proc = run(
+        [
+            "generate",
+            "--prompts",
+            str(prompts),
+            "--out",
+            str(tmp_path / "x.jsonl"),
+            "--base-url",
+            server,
+            "--condition",
+            "x",
+            "--temperature",
+            "1",
+            "--top-p",
+            "1",
+            "--samples",
+            "1",
+            "--concurrency",
+            "1",
+            "--request-ids",
+            "nope",
+        ]
+    )
+    assert proc.returncode != 0 and "found 0 of 1" in proc.stderr

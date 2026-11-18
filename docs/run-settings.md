@@ -190,3 +190,20 @@ clean prompts (the other rows above are final). Dataset with every re-run answer
 `latkes/story-writing-feedback-diag-qwen-degeneration` (880 rows; extras: scoring, environment
 comparison, `summary.md`). Garbage from the first word on a clean prompt: 1 of 455 re-runs at 1.2
 (the creativity letter for Gemma's story 030, 8 at once), 0 of 260 at the recommended settings.
+
+## 2026-11-18 — follow-up diagnosis (JD approved)
+
+1. **First-token probe (Qwen).** The two letters that began with garbage (craft letter for GPT's
+   story 030; creativity letter for Gemma's story 030) are re-run 100 times each at 1.2 / 0.95,
+   8 at once, first 30 tokens only, with vLLM returning every generated token id (hidden control
+   tokens included: `skip_special_tokens=false`, `return_tokens_as_token_ids=true`) and its raw
+   probability with the top 20 alternatives. A garbage start whose first visible token is preceded
+   by a hidden token points to the sampler picking a control token; a visible first token far
+   outside the top 20 points to a server fault. `qwen_diag_job.sh probe`.
+2. **Llama-3.1-8B settings.** All 5 canary-v1 Llama drafts were word salad at 1.2 / 0.95 (5,400–
+   8,500 words against 560–1,246-word targets). The 5 draft prompts (`configs/diag/
+   llama-draft-prompts.jsonl`, from `build_llama_prompts.py`) are re-run 20 times each at 1.2 /
+   0.95 and at Meta's recommended 0.6 / 0.9 (Llama's `generation_config.json`), capped at 8,192
+   tokens; word salad and length against the target are compared. `qwen_diag_job.sh llama`.
+   A full-pipeline Llama trial at 0.6 / 0.9 (notes, revisions with Qwen letters) follows with the
+   next canary.
