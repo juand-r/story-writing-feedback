@@ -23,6 +23,9 @@ from key_handler import KeyHandler
 EXPERIMENT = "story-writing-feedback"
 DATASET = "story-writing-feedback-diag-qwen-degeneration"
 REPO_URL = "https://github.com/juand-r/story-writing-feedback"
+# The two scoring files are ~8.5 MB each (per-token probabilities of 19 answers); hf_utility's
+# default limit for extra files is 2 MiB.
+EXTRA_MAX_BYTES = 20 * 1024 * 1024
 LICENSE = "cc-by-4.0"  # prompts contain Tell Me A Story text (CC-BY 4.0)
 JOBS = "mll:127723 (main), 127724 (one at a time), 127725 (--enforce-eager), 127782 (transformers 5.8.0)"
 COLUMNS = {
@@ -110,7 +113,8 @@ def main() -> int:
         sorted(args.dir.glob("score-*.jsonl")) + sorted(args.dir.glob("hf-view-*.json")) + [args.dir / "summary.md"]
     )
     for extra in extras:
-        print(f"uploaded {extra} -> {upload_file_to_repo(DATASET, str(extra), f'extras/{extra.name}')}")
+        url = upload_file_to_repo(DATASET, str(extra), f"extras/{extra.name}", max_size_bytes=EXTRA_MAX_BYTES)
+        print(f"uploaded {extra} -> {url}")
     print(f"OK: {len(rows)} rows in https://huggingface.co/datasets/{repo_id}, verified by reading back")
     return 0
 
