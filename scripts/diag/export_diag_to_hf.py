@@ -44,7 +44,8 @@ COLUMNS = {
     "seed": "Per-sample seed sent to vLLM",
     "input_has_salad": "True if the prompt itself already contains word salad (revisions of the degenerate "
     "story-010 draft)",
-    "model_response": "Full answer text from Qwen3.8-27B (thinking off), capped at 4,096 tokens",
+    "model_response": "Full answer text from the model named in the metadata (Qwen: thinking off), capped at the "
+    "diagnosis's token limit (4,096 for Qwen, 8,192 for Llama; finish_reason 'length' = hit it)",
     "salad": "Word salad: function-word share below 0.15 in some 200-word window (swf.checks)",
     "min_function_word_share": "Lowest share of function words over 200-word windows (0-1; normal prose ~0.4)",
     "finish_reason": "vLLM finish reason ('length' = hit the 4,096-token diagnosis cap)",
