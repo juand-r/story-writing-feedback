@@ -266,3 +266,27 @@ Before, such a letter reached the author and the checker failed the run afterwar
   allowed up to 10%.
 - **Applies from the next job.** The canary-v3 jobs already running (Gemma 127888, letters for
   GPT/Opus 127886) use the previous code; the new code is copied to mll only after they finish.
+
+**Result 2026-11-18 — Llama-3.1-8B settings (job 127874; `scripts/diag/analyze_llama.py`;
+dataset `latkes/story-writing-feedback-diag-llama-settings`, 200 rows).** The 5 canary draft
+prompts, 20 runs each:
+
+| Setting | Word salad | Draft words / target: median (range) | Hit the 8,192-token cap |
+|---|---|---|---|
+| 1.2 / 0.95 (original) | 96/100 | 6.38 (0.22–14.22) | 26/100 |
+| Meta's 0.6 / 0.9 | **0/100** | **0.97** (0.65–1.63) | 0/100 |
+
+Canary-v3 Llama trial at 0.6 / 0.9 (job 127889, full pipeline with Qwen letters at the new
+settings): 75/75 records ok, 0 word salad, 20/20 letters parse, drafts 0.72–1.02x the target,
+revisions all changed from the draft (similarity 0.27–0.92). The trial setting is NOT adopted;
+that is JD's decision.
+
+**Observation 2026-11-18 — canary v3, Qwen as author at the recommended settings:** its
+self-revision (R1) and its revisions with a letter about a different story (R2x–R5x) are mostly
+word-for-word copies of the draft (similarity 0.98–1.00; e.g. story 020 R1 and R2x are byte-identical
+to the draft), while its revisions with the matched letter change the draft (similarity 0.71–0.90).
+At 1.2 (canary v2) its R1 changed the draft (0.68–0.98). The letter-revision prompt allows setting
+suggestions aside ("act on the suggestions you find persuasive, and set aside any you do not"), and
+Gemma also often leaves its draft unchanged with a mismatched letter (red-team brief item 14
+expected this). Not a pipeline fault; recorded for the analysis: for Qwen at these settings, R1 is
+effectively "no revision".
