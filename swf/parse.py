@@ -40,12 +40,15 @@ def word_count(text: str) -> int:
 
 
 def _is_letter_heading(line: str) -> bool:
-    return line.strip(_HEADING_DECORATION) == LETTER_HEADING
+    # Case-insensitive: "## Letter" is the same heading. Still the whole line, so the word
+    # "letter" inside a sentence never counts.
+    return line.strip(_HEADING_DECORATION).upper() == LETTER_HEADING
 
 
 def _is_notes_heading(line: str) -> bool:
-    # Case-insensitive on purpose: "Notes:" after the letter must not reach the author either.
-    return line.strip(_HEADING_DECORATION).upper() == NOTES_HEADING
+    # Any line that starts with the word NOTES, in any case ("Notes:", "NOTES (private)"): the
+    # editor's private notes must never reach the author.
+    return re.match(rf"{NOTES_HEADING}\b", line.strip(_HEADING_DECORATION).upper()) is not None
 
 
 def extract_letter(response: str) -> str:

@@ -17,6 +17,7 @@ case "${1:-}" in
   *) echo "usage: $0 llama|qwen" >&2; exit 2 ;;
 esac
 NAME=$(basename "$CONFIG" .toml)
+: "${OPENAI_API_KEY:?OPENAI_API_KEY is not set (needed for the thematic-motion embeddings)}"
 mkdir -p logs outputs/canary-v1
 
 scripts/vllm_spark.sh --model "$MODEL" --served-name "$MODEL" --port "$PORT" \
@@ -33,14 +34,18 @@ echo "=== $(date -Is) pipeline on $STORIES"
 .venv/bin/python -m swf.pipeline --config "$CONFIG" --story-keys "$STORIES" 2>&1 | tee "logs/canary_pipeline_$NAME.log"
 PIPELINE_STATUS=${PIPESTATUS[0]}
 echo "=== $(date -Is) check"
-.venv/bin/python scripts/check_run.py --config "$CONFIG" --max-model-len "$MAX_MODEL_LEN" \
+.venv/bin/python scripts/check_run.py --config "$CONFIG" --story-keys "$STORIES" --max-model-len "$MAX_MODEL_LEN" \
   --report "outputs/canary-v1/check_$NAME.md"
 CHECK_STATUS=$?
+echo "=== $(date -Is) flattening measures (thematic motion calls the OpenAI embedding API)"
+.venv/bin/python scripts/measure_run.py --config "$CONFIG" --out-dir "outputs/canary-v1/measures/$NAME"
+MEASURE_STATUS=$?
+SERVER_ARGS_FILE=$(ls -t logs/vllm_spark_*.args | head -1)
 echo "=== $(date -Is) upload to HuggingFace (separate process, after the model server work)"
 /home/jdr/raca/.tools-venv/bin/python scripts/export_run_to_hf.py --store "outputs/canary-v1/$NAME.jsonl" \
   --dataset "story-writing-feedback-canary-v1-$NAME" --config-file "$CONFIG" \
-  --job-id "spark:canary-$NAME" --cluster spark --status partial --canary
+  --job-id "spark:canary-$NAME" --cluster spark --status partial --canary --server-args-file "$SERVER_ARGS_FILE"
 UPLOAD_STATUS=$?
 set -e
-echo "pipeline exit $PIPELINE_STATUS, check exit $CHECK_STATUS, upload exit $UPLOAD_STATUS"
-[[ $PIPELINE_STATUS -eq 0 && $CHECK_STATUS -eq 0 && $UPLOAD_STATUS -eq 0 ]]
+echo "pipeline exit $PIPELINE_STATUS, check exit $CHECK_STATUS, measures exit $MEASURE_STATUS, upload exit $UPLOAD_STATUS"
+[[ $PIPELINE_STATUS -eq 0 && $CHECK_STATUS -eq 0 && $MEASURE_STATUS -eq 0 && $UPLOAD_STATUS -eq 0 ]]

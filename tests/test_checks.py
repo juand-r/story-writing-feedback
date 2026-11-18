@@ -1,0 +1,107 @@
+"""Tests for swf/checks.py: the gate a run must pass before its outputs are analysed."""
+
+import json
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+
+from swf.checks import check_store
+from swf.data import load_tmas
+from swf.pipeline import EDITOR_STAGES, FakeBackend, PipelineConfig, SamplingConfig, request_id, run_pipeline
+from swf.prompts import Lens
+
+MODEL = "fake-model"
+ROOT = Path(__file__).resolve().parent.parent
+CANARY_KEYS = (ROOT / "configs" / "canary" / "stories.txt").read_text().strip().split(",")
+
+
+@pytest.fixture(scope="module")
+def canary_stories():
+    return [s for s in load_tmas(splits=("test",)) if s.key in CANARY_KEYS]
+
+
+def make_config(tmp_path: Path) -> PipelineConfig:
+    return PipelineConfig(
+        model=MODEL,
+        store_path=tmp_path / "store.jsonl",
+        target_word_fraction=0.4,
+        paragraph_window=0.05,
+        sampling=SamplingConfig(temperature=1.2, top_p=0.95, seed=20261117),
+        mismatched_letters=True,
+        donor_seed=0,
+        backend_factory="swf.pipeline:FakeBackend",
+        donor_groups_path=ROOT / "annotations" / "tmas_prompt_groups.csv",
+    )
+
+
+def run(tmp_path, stories, **fake_kwargs):
+    config = make_config(tmp_path)
+    run_pipeline(stories, FakeBackend(MODEL, **fake_kwargs), config)
+    records = [json.loads(line) for line in open(config.store_path) if line.strip()]
+    return config, records
+
+
+def test_clean_run_passes(tmp_path, canary_stories):
+    config, records = run(tmp_path, canary_stories)
+    result = check_store(config, records, CANARY_KEYS)
+    assert result.passed, result.hard
+    assert len(records) == 75
+
+
+def test_wrong_seed_is_caught_and_every_wrong_key_listed(tmp_path, canary_stories):
+    config, records = run(tmp_path, canary_stories)
+    records[0]["result"]["extra"]["sent_params"]["seed"] = 20261117  # the base seed, not the per-request seed
+    records[0]["result"]["extra"]["sent_params"]["temperature"] = 1.0
+    result = check_store(config, records, CANARY_KEYS)
+    assert len(result.hard) == 1 and "seed=" in result.hard[0] and "temperature=" in result.hard[0]
+
+
+def test_one_failed_letter_is_allowed_and_its_revisions_excused(tmp_path, canary_stories):
+    bad = request_id("test/example_010", MODEL, EDITOR_STAGES[Lens.CRAFT])
+    config, records = run(tmp_path, canary_stories, no_letter_ids=frozenset({bad}))
+    result = check_store(config, records, CANARY_KEYS)
+    assert result.passed, result.hard
+    assert any("not run because their letter failed" in line for line in result.lines)
+
+
+def test_too_many_failed_letters_fail(tmp_path, canary_stories):
+    bad = frozenset(request_id(k, MODEL, EDITOR_STAGES[Lens.CRAFT]) for k in CANARY_KEYS)  # 5 of 20 letters
+    config, records = run(tmp_path, canary_stories, no_letter_ids=bad)
+    result = check_store(config, records, CANARY_KEYS)
+    assert any("exceed" in h for h in result.hard)
+
+
+def test_missing_story_and_missing_stage_fail(tmp_path, canary_stories):
+    config, records = run(tmp_path, canary_stories[:4])
+    absent = ({s.key for s in canary_stories} - {s.key for s in canary_stories[:4]}).pop()
+    assert any(h.startswith(f"{absent}: missing stages") for h in check_store(config, records, CANARY_KEYS).hard)
+    config, records = run(tmp_path / "b", canary_stories)
+    kept = [r for r in records if not (r["story_key"] == "test/example_020" and r["stage"] == "R4")]
+    assert any("test/example_020: missing stages ['R4']" in h for h in check_store(config, kept, CANARY_KEYS).hard)
+
+
+def test_open_model_thinking_and_context_length(tmp_path, canary_stories):
+    config, records = run(tmp_path, canary_stories)
+    config = replace(config, backend_args={"base_url": "http://x/v1"})
+    for r in records:
+        r["result"]["extra"]["server_max_model_len"] = 32768
+    assert check_store(config, records, CANARY_KEYS, max_model_len=32768).passed
+    records[3]["result"]["reasoning"] = "Let me think..."
+    hard = check_store(config, records, CANARY_KEYS, max_model_len=32768).hard
+    assert len(hard) == 1 and "thinking text" in hard[0]
+    assert any("max_model_len" in h for h in check_store(config, records, CANARY_KEYS, max_model_len=65536).hard)
+
+
+def test_single_unchanged_revision_is_soft_but_all_unchanged_is_hard(tmp_path, canary_stories):
+    config, records = run(tmp_path, canary_stories)
+    drafts = {r["story_key"]: r["result"]["text"] for r in records if r["stage"] == "P0"}
+    for r in records:
+        if r["story_key"] == "test/example_030" and r["stage"] == "R2x":
+            r["result"]["text"] = drafts["test/example_030"]
+    result = check_store(config, records, CANARY_KEYS)
+    assert result.passed and any("unchanged from the draft" in line for line in result.lines)
+    for r in records:
+        if r["story_key"] == "test/example_030" and r["stage"].startswith("R"):
+            r["result"]["text"] = drafts["test/example_030"]
+    assert any("every revision is unchanged" in h for h in check_store(config, records, CANARY_KEYS).hard)

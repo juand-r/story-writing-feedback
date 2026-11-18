@@ -1,0 +1,309 @@
+"""Check one model's result store against the red-team pass criteria, before anything is analysed.
+
+Used by scripts/check_run.py. ``check_store`` returns the report lines and the list of hard
+failures; a run passes only if there are no hard failures.
+
+Hard checks:
+  * every expected story has a record for every stage (P0, P1, four editors, R1, R2–R5,
+    R2x–R5x), except revisions skipped because their letter failed to parse (listed);
+  * no truncated records and no failures other than letter parsing; letter-parse failures
+    are allowed up to MAX_LETTER_PARSE_FAILURE_SHARE of letters (red-team brief), each listed;
+  * the settings sent match the config: temperature, top_p, the per-request seed, effort,
+    the thinking switch, and the full output limit for API models;
+  * open models: the vLLM server's context length is the expected one, and no thinking text;
+  * R2–R5 differ from each other, R1 differs from them, and not every revision equals the draft;
+  * mismatched-letter donors: never the story itself or its prompt group, each story donates once.
+Soft checks (reported for reading, never pass/fail by themselves): single revisions unchanged
+from the draft (an author may ignore a letter, especially a mismatched one), letter quotation
+accuracy, aims labels, draft and revision length, text repeating Part One, repetition and
+non-ASCII signs of degenerate text. Numbers do not replace reading the outputs.
+"""
+
+import difflib
+import json
+import re
+from collections import Counter, defaultdict
+from dataclasses import dataclass, field
+
+from swf.backends.models import MODEL_SPECS
+from swf.donors import assign_donors, load_groups
+from swf.pipeline import (
+    LETTER_PARSE_FAILURE,
+    STAGE_AUTHOR_NOTE,
+    STAGE_CONTINUATION,
+    STAGE_SELF_REVISION,
+    STATUS_OK,
+    PipelineConfig,
+    request_seed,
+    stage_names,
+)
+from swf.prompts import Lens
+
+THINK_MARKERS = ("<think>", "</think>", "<|channel>", "<channel|>", "<start_of_thinking>")
+UNCHANGED_SIMILARITY = 0.98  # word-level similarity at or above this counts as "unchanged"
+REPEAT_NGRAM = 4
+REPEAT_SHARE_FLAG = 0.15  # share of 4-word sequences that are repeats; above this, flag for reading
+NON_ASCII_SHARE_FLAG = 0.05  # share of characters outside ASCII (typographic marks excluded)
+TYPOGRAPHIC = "‘’“”—–…«»"
+AIMS_LABELS = ("CONCUR", "NOT YET", "EXTEND", "DIVERGE")
+MAX_LETTER_PARSE_FAILURE_SHARE = 0.10  # red-team brief: at least 90% of letters parse
+PREFIX_PROBE_CHARS = 200  # a text whose first 200 characters occur in Part One repeats Part One
+
+
+@dataclass
+class CheckResult:
+    """Report lines (markdown) and hard failures."""
+
+    lines: list[str] = field(default_factory=list)
+    hard: list[str] = field(default_factory=list)
+
+    @property
+    def passed(self) -> bool:
+        """True when there are no hard failures."""
+        return not self.hard
+
+
+def similarity(a: str, b: str) -> float:
+    """Word-level similarity in [0, 1] (difflib ratio over word lists)."""
+    return difflib.SequenceMatcher(None, a.split(), b.split(), autojunk=False).ratio()
+
+
+def repeat_share(text: str, n: int = REPEAT_NGRAM) -> float:
+    """Share of word n-grams that occur more than once in the text."""
+    words = text.lower().split()
+    grams = [tuple(words[i : i + n]) for i in range(len(words) - n + 1)]
+    if not grams:
+        return 0.0
+    counts = Counter(grams)
+    return sum(c for c in counts.values() if c > 1) / len(grams)
+
+
+def non_ascii_share(text: str) -> float:
+    """Share of characters outside ASCII, ignoring typographic quotes and dashes."""
+    chars = [c for c in text if not c.isspace() and c not in TYPOGRAPHIC]
+    return sum(ord(c) > 127 for c in chars) / max(len(chars), 1)
+
+
+def expected_settings(config: PipelineConfig, request_id: str) -> dict:
+    """What the config says this request should have sent (only keys we can check)."""
+    s, args = config.sampling, config.backend_args
+    expected = {
+        "temperature": s.temperature,
+        "top_p": s.top_p,
+        "seed": None if s.seed is None else request_seed(s.seed, request_id),
+    }
+    if "reasoning_effort" in args:
+        expected["reasoning_effort"] = args["reasoning_effort"]
+    if "effort" in args:
+        expected["output_config"] = {"effort": args["effort"]}
+    if "extra_body" in args:
+        expected["extra_body"] = args["extra_body"]
+    spec = MODEL_SPECS.get(config.model)  # None only for the test FakeBackend's model
+    if spec is not None and spec.max_output_tokens is not None:  # API models: the full output limit must be sent
+        expected["max_tokens" if spec.backend == "anthropic" else "max_completion_tokens"] = spec.max_output_tokens
+    return expected
+
+
+def _part_one_from_prompt(user: str, label: str, end_label: str | None) -> str:
+    part = user.split(label, 1)[1]
+    return part.split(end_label, 1)[0] if end_label else part
+
+
+def check_store(
+    config: PipelineConfig, records: list[dict], story_keys: list[str], max_model_len: int | None = None
+) -> CheckResult:
+    """Run every check on one model's records.
+
+    Args:
+        config: The run config the records were produced with.
+        records: Parsed lines of the result store.
+        story_keys: The stories the run was supposed to cover.
+        max_model_len: Required for open (vLLM) models: the context length the server must report.
+
+    Returns:
+        Report lines and hard failures.
+    """
+    out = CheckResult()
+    lines, hard = out.lines, out.hard
+    is_open = "base_url" in config.backend_args
+    if is_open and max_model_len is None:
+        raise ValueError("max_model_len is required for an open (vLLM) model")
+    editor_stages, matched, mismatched = stage_names(config.editors_see_author_note)
+    editor_stage_set = set(editor_stages.values())
+    lens_of_editor = {stage: lens for lens, stage in editor_stages.items()}
+    lines += [f"# Check of {config.store_path} ({config.model})", "", f"records: {len(records)}"]
+
+    # 1. Status. Letter-parse failures are allowed up to a share of letters; everything else is hard.
+    statuses = Counter(r["status"] for r in records)
+    lines.append(f"status counts: {dict(statuses)}")
+    parse_failures = [r for r in records if (r["failure_reason"] or "").startswith(LETTER_PARSE_FAILURE)]
+    parse_failure_ids = {r["request_id"] for r in parse_failures}
+    for r in records:
+        if r["status"] != STATUS_OK and r["request_id"] not in parse_failure_ids:
+            hard.append(f"{r['request_id']}: {r['status']} ({r['failure_reason']})")
+    n_letters = sum(r["stage"] in editor_stage_set for r in records)
+    lines.append(f"letter-parse failures: {len(parse_failures)}/{n_letters} letters (read each one)")
+    lines += [f"  - {r['request_id']}: {r['failure_reason']}" for r in parse_failures]
+    if n_letters and len(parse_failures) / n_letters > MAX_LETTER_PARSE_FAILURE_SHARE:
+        hard.append(
+            f"letter-parse failures {len(parse_failures)}/{n_letters} exceed {MAX_LETTER_PARSE_FAILURE_SHARE:.0%}"
+        )
+
+    # 2. Completeness. A failed letter means its matched revision (same story) and the
+    # mismatched revision of the story it was donated to are never run; those are listed, not failed.
+    donors = {}
+    if config.mismatched_letters:
+        groups = load_groups(config.donor_groups_path) if config.donor_groups_path else None
+        donors = assign_donors(story_keys, config.donor_seed, groups)
+    excused: set[tuple[str, str]] = set()
+    for r in parse_failures:
+        lens = lens_of_editor[r["stage"]]
+        excused.add((r["story_key"], matched[lens]))
+        excused |= {(story, mismatched[lens]) for story, donor in donors.items() if donor == r["story_key"]}
+    expected_stages = {STAGE_CONTINUATION, STAGE_AUTHOR_NOTE, STAGE_SELF_REVISION} | editor_stage_set
+    expected_stages |= set(matched.values()) | (set(mismatched.values()) if config.mismatched_letters else set())
+    present: dict[str, set[str]] = defaultdict(set)
+    for r in records:
+        present[r["story_key"]].add(r["stage"])
+    lines.append(
+        f"stories expected: {len(story_keys)}, with records: {len(present)}; stages per story: {len(expected_stages)}"
+    )
+    for story in sorted(set(present) - set(story_keys)):
+        hard.append(f"{story}: records for a story that is not in the run")
+    for story in sorted(story_keys):
+        missing = {stage for stage in expected_stages - present[story] if (story, stage) not in excused}
+        if missing:
+            hard.append(f"{story}: missing stages {sorted(missing)}")
+    if excused:
+        lines.append(f"revisions not run because their letter failed to parse: {sorted(excused)}")
+
+    # 3. Settings actually sent; every wrong key is reported.
+    for r in records:
+        sent = r["result"]["extra"].get("sent_params", {})
+        wrong = [
+            f"{key}={sent.get(key)!r} (config: {value!r})"
+            for key, value in expected_settings(config, r["request_id"]).items()
+            if sent.get(key) != value
+        ]
+        if wrong:
+            hard.append(f"{r['request_id']}: sent " + ", ".join(wrong))
+
+    # 4. Open models: no thinking text, and the server context length.
+    n_thinking = 0
+    for r in records:
+        res = r["result"]
+        if is_open and (res["reasoning"] or any(m in res["text"] for m in THINK_MARKERS)):
+            n_thinking += 1
+            hard.append(f"{r['request_id']}: thinking text present (reasoning field or marker in text)")
+    lines.append(f"open model: {is_open}; records with thinking text: {n_thinking}")
+    if is_open:
+        seen = Counter(r["result"]["extra"].get("server_max_model_len") for r in records)
+        lines.append(f"server max_model_len: {dict(seen)}")
+        if set(seen) != {max_model_len}:
+            hard.append(f"server max_model_len {dict(seen)}, expected {max_model_len}")
+
+    # 5. Drafts (soft): length against the target; repeating Part One.
+    lines += ["", "## Drafts (words / target; does it start by repeating Part One?)"]
+    for r in records:
+        if r["stage"] != STAGE_CONTINUATION or r["status"] != STATUS_OK:
+            continue
+        user = r["result"]["request"]["user"]
+        target = int(re.search(r"approximately (\d+) words", user).group(1))
+        part_one = _part_one_from_prompt(user, "STORY SO FAR:\n", None)
+        text = r["result"]["text"]
+        lines.append(
+            f"- {r['story_key']}: {len(text.split())}/{target} words; "
+            f"repeats Part One: {text.strip()[:PREFIX_PROBE_CHARS] in part_one}"
+        )
+
+    # 6. Revisions: similarity to the draft; identical conditions; repeating Part One.
+    by_story: dict[str, dict[str, dict]] = defaultdict(dict)
+    for r in records:
+        by_story[r["story_key"]][r["stage"]] = r
+    lines += ["", "## Revisions (word-level similarity to the draft, 1.0 = identical; length ratio)"]
+    for story, stages in sorted(by_story.items()):
+        draft = stages.get(STAGE_CONTINUATION, {}).get("result", {}).get("text")
+        if not draft:
+            continue
+        row, texts, unchanged, repeats = [], {}, [], []
+        for stage, rec in sorted(stages.items()):
+            if not stage.startswith("R") or rec["status"] != STATUS_OK:
+                continue
+            text = rec["result"]["text"]
+            texts[stage] = text
+            sim = similarity(draft, text)
+            ratio = rec["checks"].get("length", {}).get("ratio")
+            row.append(f"{stage}={sim:.2f}" + (f"(len×{ratio:.2f})" if ratio else ""))
+            if sim >= UNCHANGED_SIMILARITY:
+                unchanged.append(f"{stage} ({sim:.3f})")
+            part_one = _part_one_from_prompt(rec["result"]["request"]["user"], "PART ONE (fixed):\n", "\n\nPART TWO")
+            if text.strip()[:PREFIX_PROBE_CHARS] in part_one:
+                repeats.append(stage)
+        lines.append(f"- {story}: " + ", ".join(row))
+        if unchanged:
+            lines.append(f"  unchanged from the draft (read these): {', '.join(unchanged)}")
+        if repeats:
+            lines.append(f"  starts by repeating Part One (read these): {', '.join(repeats)}")
+        if texts and len(unchanged) == len(texts):
+            hard.append(f"{story}: every revision is unchanged from the draft (is the letter reaching the model?)")
+        matched_texts = [texts[matched[lens]] for lens in Lens if matched[lens] in texts]
+        if len(matched_texts) != len(set(matched_texts)):
+            hard.append(f"{story}: two of R2–R5 are identical")
+        if STAGE_SELF_REVISION in texts and texts[STAGE_SELF_REVISION] in matched_texts:
+            hard.append(f"{story}: R1 is identical to a letter revision")
+
+    # 7. Donors.
+    if config.mismatched_letters:
+        groups = load_groups(config.donor_groups_path) if config.donor_groups_path else {}
+        used = {r["story_key"]: r["donor_story_key"] for r in records if r.get("donor_story_key")}
+        for story, donor in used.items():
+            if donor == story or (groups and groups[story] == groups[donor]):
+                hard.append(f"{story}: invalid donor {donor}")
+            if donors and donors.get(story) != donor:
+                hard.append(f"{story}: donor {donor}, but the assignment for this run gives {donors.get(story)}")
+        donated = Counter(used.values())
+        if any(c > 1 for c in donated.values()):
+            hard.append(f"a story donates more than once: {dict(donated)}")
+        lines += ["", f"donors: {used}"]
+
+    # 8. Editors (soft).
+    lines += ["", "## Editor letters"]
+    for lens in Lens:
+        recs = [r for r in records if r["stage"] == editor_stages[lens]]
+        ok = [r for r in recs if r["status"] == STATUS_OK]
+        quotes = [q for r in ok for q in r["checks"]["letter_quotations_in_story"]]
+        found = sum(q["verbatim_ignoring_whitespace"] for q in quotes)
+        words = [len(r["checks"]["letter"].split()) for r in ok]
+        lines.append(
+            f"- {lens.value}: {len(recs)} letters, {len(ok)} parsed; quotations found in the story: "
+            f"{found}/{len(quotes)}; letter words: {words}"
+        )
+        if lens is Lens.AUTHOR_NOTE:
+            labels = Counter()
+            for r in ok:
+                for label in AIMS_LABELS:
+                    labels[label] += len(re.findall(rf"\b{label}\b", r["checks"]["letter"]))
+            lines.append(f"  aims labels: {dict(labels)}")
+
+    # 9. Degeneration signs (soft) on drafts and revisions.
+    lines += ["", "## Texts flagged for reading (repetition or non-ASCII)"]
+    flagged = 0
+    for r in records:
+        if r["status"] != STATUS_OK or not (r["stage"] == STAGE_CONTINUATION or r["stage"].startswith("R")):
+            continue
+        text = r["result"]["text"]
+        rep, non_ascii = repeat_share(text), non_ascii_share(text)
+        if rep > REPEAT_SHARE_FLAG or non_ascii > NON_ASCII_SHARE_FLAG:
+            flagged += 1
+            lines.append(f"- {r['request_id']}: repeated 4-grams {rep:.2f}, non-ASCII {non_ascii:.2f}")
+    if not flagged:
+        lines.append("- none")
+
+    lines += ["", f"## HARD FAILURES: {len(hard)}"] + [f"- {h}" for h in hard]
+    return out
+
+
+def load_records(path) -> list[dict]:
+    """Read a JSONL result store."""
+    with open(path, encoding="utf-8") as handle:
+        return [json.loads(line) for line in handle if line.strip()]

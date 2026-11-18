@@ -13,15 +13,23 @@ from the Hub and compared with the store (row count and every response text).
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
 
 from datasets import Dataset, load_dataset
 from hf_utility import push_dataset_to_hub
+from hf_utility.config import get_org
+from hf_utility.upload import _generate_readme
 from key_handler import KeyHandler
 
 EXPERIMENT = "story-writing-feedback"
+# Columns that are empty in every row by design: thinking is off for the open models, the
+# OpenAI Chat Completions API returns no reasoning text, Opus thinking text is "omitted"; and a
+# clean run has no failures. hf_utility refuses all-empty columns unless told otherwise.
+EXPECTED_EMPTY_COLUMNS = {"reasoning", "failure_reason"}
+LICENSE = "cc-by-4.0"  # the Tell Me A Story texts in the prompts are CC-BY 4.0
 REPO_URL = "https://github.com/juand-r/story-writing-feedback"
 
 COLUMNS = {
@@ -94,6 +102,9 @@ def main() -> int:
     parser.add_argument("--cluster", required=True)
     parser.add_argument("--status", choices=("partial", "final"), required=True)
     parser.add_argument("--canary", action="store_true")
+    parser.add_argument(
+        "--server-args-file", type=Path, help="vLLM server command log (logs/*.args), stored in the metadata"
+    )
     args = parser.parse_args()
     if not args.dataset.startswith(EXPERIMENT):
         raise SystemExit(f"dataset name must start with {EXPERIMENT!r}")
@@ -102,27 +113,46 @@ def main() -> int:
     rows = to_rows(args.store)
     if not rows:
         raise SystemExit(f"{args.store} has no records")
+    empty = {col for col in rows[0] if isinstance(rows[0][col], str) and all(not r[col] for r in rows)}
+    if empty - EXPECTED_EMPTY_COLUMNS:
+        raise SystemExit(f"unexpected all-empty columns: {sorted(empty - EXPECTED_EMPTY_COLUMNS)}")
+    if empty:
+        os.environ["HF_ALLOW_EMPTY_COLUMNS"] = "1"  # only the expected ones; checked just above
+        print(f"columns empty in every row (expected): {sorted(empty)}")
+
     commit = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+    dataset = Dataset.from_list(rows)
+    metadata = {
+        "script_name": "scripts/export_run_to_hf.py (pipeline: python -m swf.pipeline)",
+        "model": rows[0]["model"],
+        "description": "Story-writing feedback: draft, author's note, four editor letters and revisions "
+        "(self, matched letter, mismatched letter) for Tell Me A Story continuations. Full prompts and "
+        "full responses.",
+        "experiment_name": EXPERIMENT,
+        "job_id": args.job_id,
+        "cluster": args.cluster,
+        "artifact_status": args.status,
+        "canary": args.canary,
+        "code": f"{REPO_URL} @ {commit}",
+        "run_config": args.config_file.read_text(encoding="utf-8"),
+        "input_datasets": ["google-deepmind/tell_me_a_story (CC-BY 4.0)"],
+        "vllm_server_command": args.server_args_file.read_text(encoding="utf-8") if args.server_args_file else None,
+    }
+    metadata.setdefault("hyperparameters", {})  # the full run config is in run_config
+    tags = [EXPERIMENT, "canary" if args.canary else "run"]
+    # hf_utility's README says "license: mit"; the prompts contain CC-BY 4.0 stories.
+    readme = _generate_readme(dataset, args.dataset, metadata, tags, get_org(), COLUMNS).replace(
+        "license: mit", f"license: {LICENSE}", 1
+    )
+    if f"license: {LICENSE}" not in readme:
+        raise SystemExit("could not set the dataset licence in the README")
     repo_id = push_dataset_to_hub(
-        dataset=Dataset.from_list(rows),
+        dataset=dataset,
         dataset_name=args.dataset,
-        metadata={
-            "script_name": "scripts/export_run_to_hf.py (pipeline: python -m swf.pipeline)",
-            "model": rows[0]["model"],
-            "description": "Story-writing feedback: draft, author's note, four editor letters and revisions "
-            "(self, matched letter, mismatched letter) for Tell Me A Story continuations. Full prompts and "
-            "full responses.",
-            "experiment_name": EXPERIMENT,
-            "job_id": args.job_id,
-            "cluster": args.cluster,
-            "artifact_status": args.status,
-            "canary": args.canary,
-            "code": f"{REPO_URL} @ {commit}",
-            "run_config": args.config_file.read_text(encoding="utf-8"),
-            "input_datasets": ["google-deepmind/tell_me_a_story (CC-BY 4.0)"],
-        },
-        tags=[EXPERIMENT, "canary" if args.canary else "run"],
+        metadata=metadata,
+        tags=tags,
         column_descriptions=COLUMNS,
+        readme=readme,
     )
     back = load_dataset(repo_id, split="train")
     if len(back) != len(rows):

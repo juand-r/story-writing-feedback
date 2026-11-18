@@ -38,9 +38,9 @@ def test_extract_letter_fails_when_nothing_follows():
         extract_letter("NOTES\nnotes\nLETTER\n   \n")
 
 
-def test_letter_heading_is_case_sensitive():
-    with pytest.raises(LetterParseError):
-        extract_letter(f"Letter\n{LETTER_BODY}")
+def test_letter_heading_is_case_insensitive():
+    # Changed 2026-11-17 after red-team review 3: "Letter" as a heading line is accepted.
+    assert extract_letter(f"Letter\n{LETTER_BODY}") == LETTER_BODY.strip()
 
 
 def test_check_letter_headings_ok():
@@ -98,3 +98,14 @@ def test_notes_after_the_letter_are_rejected():
     with pytest.raises(LetterParseError, match="NOTES"):
         extract_letter(response)
     assert extract_letter("NOTES\nprivate\n\nLETTER\n## 1. My reading\nThese notes matter.").startswith("## 1.")
+
+
+def test_letter_heading_any_case_and_notes_variants_blocked():
+    from swf.parse import LetterParseError, extract_letter
+
+    assert extract_letter("NOTES\nx\n\n## Letter\n## 1. My reading\nok").startswith("## 1.")
+    with pytest.raises(LetterParseError):
+        extract_letter("NOTES\nx\n\nLETTER\n## 1. My reading\nok\n\nNOTES (private)\nsecret")
+    # "letter" inside a sentence is not a heading
+    with pytest.raises(LetterParseError):
+        extract_letter("NOTES\nThis letter is short.\n")

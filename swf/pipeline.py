@@ -657,7 +657,7 @@ class FakeBackend:
                 return f"NOTES\nSome notes.\n{headings}"
             return f"NOTES\nSome notes about «{quote}» and «not in the story».\n\nLETTER\n{headings}"
         draft = self._section(request.user, "PART TWO (your draft):\n")
-        return f"{draft} Revised."
+        return f"{draft} Revised in stage {stage}."  # differs per condition, like a real model
 
     def generate(self, requests: list[ChatRequest]) -> list[ChatResult]:
         """Return one deterministic result per request."""
@@ -675,6 +675,18 @@ class FakeBackend:
                 completion_tokens=word_count(self._text(request)),
                 request=request,
                 backend="fake",
+                # What a real backend records: the sampling parameters it actually sent.
+                extra={
+                    "sent_params": {
+                        k: v
+                        for k, v in (
+                            ("temperature", request.temperature),
+                            ("top_p", request.top_p),
+                            ("seed", request.seed),
+                        )
+                        if v is not None
+                    }
+                },
             )
             for request in requests
         ]

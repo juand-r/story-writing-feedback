@@ -1,7 +1,7 @@
 #!/bin/bash
 # From Spark: copy the committed code to mll (checksummed), then submit the Gemma-4 canary job.
 # Settings from docs/run-settings.md; the vLLM environment from scripts/setup_mll_env.sbatch.
-# After the job: download outputs/canary-v1/gemma-4-31b.jsonl and run scripts/check_run.py.
+# After the job: scripts/canary/harvest_gemma_mll.sh <job-id> (download, check, measure, upload).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 scripts/sync_to_mll.sh

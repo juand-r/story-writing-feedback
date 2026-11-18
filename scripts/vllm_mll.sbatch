@@ -76,7 +76,8 @@ echo "=== $(date -Is) job $SLURM_JOB_ID on $(hostname)"
 nvidia-smi -L
 echo "model=$MODEL revision=$REVISION served_name=$SERVED_NAME tp=$TP max_model_len=$MAX_MODEL_LEN"
 echo "gpu_mem_util=$GPU_MEM_UTIL reasoning_parser=$REASONING_PARSER generation_config=$GENERATION_CONFIG port=$PORT"
-echo "vllm_env=$VLLM_ENV vllm=$("$VLLM_ENV/bin/python" -c 'import vllm; print(vllm.__version__)')"
+# Read the version from package metadata: importing vllm itself would initialize CUDA here.
+echo "vllm_env=$VLLM_ENV vllm=$("$VLLM_ENV/bin/python" -c 'import importlib.metadata as m; print(m.version("vllm"))')"
 echo "pipeline command: $*"
 
 SERVER_ARGS=(

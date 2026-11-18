@@ -39,3 +39,11 @@ Choices I made to carry these settings out (not separate research decisions):
   with thinking off, so any thinking that leaks out is separated and recorded
   rather than mixed into the story. The canary checks that open-model results
   carry no thinking text.
+
+## Known limitations before the full run (from red-team review 3, 2026-11-17)
+
+- A request that fails with an error that is not retried (e.g. an API 400) stops its whole
+  stage, and nothing is stored for it, so a rerun hits it again. Fine for the canary; for
+  the full run, record such errors as failed records instead.
+- At most 8 requests run at once by default (`max_concurrency` in `[backend.args]`);
+  measure throughput in the canary before sizing the full run.
