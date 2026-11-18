@@ -87,6 +87,12 @@ def stage_names(editors_see_author_note: bool) -> tuple[dict, dict, dict]:
 
 ID_SEPARATOR = "|"
 DONOR_PREFIX = "donor="
+EDITOR_PREFIX = "editor="
+ROLE_AUTHOR = "author"
+ROLE_EDITOR = "editor"
+OUTCOME_DEFERRED = "deferred"  # summary outcome: the job belongs to a phase not run now
+PHASE_DRAFT, PHASE_EDIT, PHASE_REVISE = "draft", "edit", "revise"
+ALL_PHASES = (PHASE_DRAFT, PHASE_EDIT, PHASE_REVISE)
 
 FINISH_OK = "stop"
 FINISH_TRUNCATED = "length"
@@ -123,6 +129,16 @@ class SamplingConfig:
 
 
 @dataclass(frozen=True)
+class EditorConfig:
+    """A fixed editor model that writes every editor letter (JD 2026-11-17: Qwen3.8-27B)."""
+
+    model: str
+    sampling: SamplingConfig
+    backend_factory: str  # "module.path:callable"; called as callable(model, **backend_args)
+    backend_args: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
 class PipelineConfig:
     """Everything one run needs, read from a TOML file by ``load_config``."""
 
@@ -141,6 +157,8 @@ class PipelineConfig:
     # CSV (story_key, prompt_group): a story never gets mismatched letters from its own
     # group. None = only the story itself is excluded. See swf/donors.py.
     donor_groups_path: Path | None = None
+    # None: the author model also writes the editor letters. Otherwise this model does.
+    editor: EditorConfig | None = None
 
 
 _TOP_LEVEL_KEYS = {
@@ -154,6 +172,7 @@ _TOP_LEVEL_KEYS = {
 _OPTIONAL_TOP_LEVEL_KEYS = {"editors_see_author_note", "donor_groups_path"}
 _SAMPLING_KEYS = {"temperature", "top_p", "seed", "max_tokens"}
 _BACKEND_KEYS = {"factory", "args"}
+_EDITOR_KEYS = {"model", "sampling", "backend"}
 
 
 def _check_keys(table: dict[str, Any], allowed: set[str], required: set[str], where: str) -> None:
@@ -170,7 +189,9 @@ def load_config(path: Path) -> PipelineConfig:
     ``donor_seed``, ``[sampling]`` (``temperature``/``top_p`` optional: omitted = not sent), and
     ``[backend]`` with ``factory``. Optional: ``sampling.seed``, ``sampling.max_tokens``
     (omit for the model's full output limit), ``[backend.args]``,
-    ``editors_see_author_note`` (default false), ``donor_groups_path`` (default none).
+    ``editors_see_author_note`` (default false), ``donor_groups_path`` (default none),
+    ``[editor]`` with ``model``, ``[editor.sampling]`` and ``[editor.backend]`` (a fixed
+    editor model; without it the author model writes the letters).
 
     Args:
         path: TOML file.
@@ -185,12 +206,23 @@ def load_config(path: Path) -> PipelineConfig:
         raw = tomllib.load(handle)
     _check_keys(
         raw,
-        _TOP_LEVEL_KEYS | _OPTIONAL_TOP_LEVEL_KEYS | {"sampling", "backend"},
+        _TOP_LEVEL_KEYS | _OPTIONAL_TOP_LEVEL_KEYS | {"sampling", "backend", "editor"},
         _TOP_LEVEL_KEYS | {"sampling", "backend"},
         "top level",
     )
     _check_keys(raw["sampling"], _SAMPLING_KEYS, set(), "sampling")
     _check_keys(raw["backend"], _BACKEND_KEYS, {"factory"}, "backend")
+    editor = None
+    if "editor" in raw:
+        _check_keys(raw["editor"], _EDITOR_KEYS, _EDITOR_KEYS, "editor")
+        _check_keys(raw["editor"]["sampling"], _SAMPLING_KEYS, set(), "editor.sampling")
+        _check_keys(raw["editor"]["backend"], _BACKEND_KEYS, {"factory"}, "editor.backend")
+        editor = EditorConfig(
+            model=raw["editor"]["model"],
+            sampling=SamplingConfig(**raw["editor"]["sampling"]),
+            backend_factory=raw["editor"]["backend"]["factory"],
+            backend_args=dict(raw["editor"]["backend"].get("args", {})),
+        )
     return PipelineConfig(
         model=raw["model"],
         store_path=Path(raw["store_path"]),
@@ -203,16 +235,28 @@ def load_config(path: Path) -> PipelineConfig:
         backend_args=dict(raw["backend"].get("args", {})),
         editors_see_author_note=bool(raw.get("editors_see_author_note", False)),
         donor_groups_path=Path(raw["donor_groups_path"]) if "donor_groups_path" in raw else None,
+        editor=editor,
     )
 
 
-def make_backend(config: PipelineConfig) -> Backend:
-    """Import ``config.backend_factory`` and call it with the model and backend args."""
-    module_name, _, attribute = config.backend_factory.partition(":")
+def _build_backend(factory_path: str, model: str, args: dict[str, Any]) -> Backend:
+    module_name, _, attribute = factory_path.partition(":")
     if not attribute:
-        raise ValueError(f"backend factory must look like 'module:callable', got {config.backend_factory!r}")
+        raise ValueError(f"backend factory must look like 'module:callable', got {factory_path!r}")
     factory = getattr(importlib.import_module(module_name), attribute)
-    return factory(config.model, **config.backend_args)
+    return factory(model, **args)
+
+
+def make_backend(config: PipelineConfig) -> Backend:
+    """The author model's backend: ``config.backend_factory`` called with the model and args."""
+    return _build_backend(config.backend_factory, config.model, config.backend_args)
+
+
+def make_editor_backend(config: PipelineConfig) -> Backend:
+    """The fixed editor's backend. Raises if the config has no ``[editor]``."""
+    if config.editor is None:
+        raise ValueError("the config has no [editor] section")
+    return _build_backend(config.editor.backend_factory, config.editor.model, config.editor.backend_args)
 
 
 # ---------------------------------------------------------------------------- store
@@ -281,10 +325,10 @@ class Summary:
 
     def render(self) -> str:
         """Human-readable table of outcomes and the list of problems."""
-        outcomes = ("ok", "truncated", "failed", "skipped", "cached", OUTCOME_REPARSED)
-        lines = ["stage            " + "".join(f"{name:>11}" for name in outcomes)]
+        outcomes = ("ok", "truncated", "failed", "skipped", "cached", OUTCOME_REPARSED, OUTCOME_DEFERRED)
+        lines = ["stage            " + "".join(f"{name:>10}" for name in outcomes)]
         for stage, counter in self.counts.items():
-            lines.append(f"{stage:<17}" + "".join(f"{counter[name]:>11}" for name in outcomes))
+            lines.append(f"{stage:<17}" + "".join(f"{counter[name]:>10}" for name in outcomes))
         if self.problems:
             lines.append(f"!!! {self.n_problems} PROBLEM(S): truncated, failed or skipped jobs:")
             lines.extend(f"!!!   {problem}" for problem in self.problems)
@@ -306,13 +350,18 @@ class Job:
     donor_story_key: str | None = None
     lens: Lens | None = None
     checks: Callable[[str], dict[str, Any]] | None = None  # extra checks on the output text; may raise
+    role: str = ROLE_AUTHOR  # ROLE_AUTHOR or ROLE_EDITOR: which model wrote it
 
 
-def request_id(story_key: str, model: str, stage: str, donor_story_key: str | None = None) -> str:
-    """Deterministic request id: "<story>|<model>|<stage>[|donor=<story>]"."""
+def request_id(
+    story_key: str, model: str, stage: str, donor_story_key: str | None = None, editor_model: str | None = None
+) -> str:
+    """Deterministic request id: "<story>|<author model>|<stage>[|donor=<story>][|editor=<model>]"."""
     parts = [story_key, model, stage]
     if donor_story_key is not None:
         parts.append(DONOR_PREFIX + donor_story_key)
+    if editor_model is not None:
+        parts.append(EDITOR_PREFIX + editor_model)
     return ID_SEPARATOR.join(parts)
 
 
@@ -362,6 +411,7 @@ def _build_record(job: Job, result: ChatResult) -> dict[str, Any]:
         "story_key": job.story_key,
         "donor_story_key": job.donor_story_key,
         "lens": job.lens.value if job.lens else None,
+        "role": job.role,
         "status": status,
         "failure_reason": reason,
         "checks": checks,
@@ -374,13 +424,22 @@ def _check_result(stage_name: str, job: Job, result: ChatResult) -> None:
         raise ValueError(f"{stage_name}: result {result.request_id!r} does not match its request")
 
 
-def run_stage(stage_name: str, jobs: list[Job], backend: Backend, store: ResultStore, summary: Summary) -> dict:
-    """Run every job not yet stored in one ``generate`` call; return all records by request id.
+def run_stage(
+    stage_name: str,
+    jobs: list[Job],
+    backend: Backend | None,
+    store: ResultStore,
+    summary: Summary,
+    run: bool = True,
+) -> dict:
+    """Run every job not yet stored in one ``generate`` call; return all stored records by request id.
 
     Args:
         stage_name: Label used only for error messages.
         jobs: The stage's jobs, across all stories.
-        backend: Model backend.
+        backend: Model backend (may be None when ``run`` is False).
+        run: False when the stage's phase is not being run now: stored records are still
+            returned, and jobs without one are counted as deferred (not a problem).
         store: Result store (read for cached records, appended with new ones).
         summary: Updated with one outcome per job.
 
@@ -403,7 +462,13 @@ def run_stage(stage_name: str, jobs: list[Job], backend: Backend, store: ResultS
                 "(prompt or sampling changed?); use a new store_path"
             )
         summary.add(job.stage, "cached")
+    if pending and not run:
+        for job in pending:
+            summary.add(job.stage, OUTCOME_DEFERRED)
+        pending = []
     if pending:
+        if backend is None:
+            raise ValueError(f"{stage_name}: jobs to run but no backend")
         requests = [job.request for job in pending]
         try:
             results = backend.generate(requests)
@@ -421,9 +486,15 @@ def run_stage(stage_name: str, jobs: list[Job], backend: Backend, store: ResultS
             _check_result(stage_name, job, result)
             store.append(_build_record(job, result))
     pending_ids = {job.request.request_id for job in pending}
-    records = {job.request.request_id: store.records[job.request.request_id] for job in jobs}
+    records = {
+        job.request.request_id: store.records[job.request.request_id]
+        for job in jobs
+        if job.request.request_id in store.records
+    }
     for job in jobs:
-        record = records[job.request.request_id]
+        record = records.get(job.request.request_id)
+        if record is None:
+            continue  # deferred
         if record["status"] != STATUS_OK:
             summary.add(job.stage, record["status"], f"{job.request.request_id}: {record['failure_reason']}")
         elif job.request.request_id not in pending_ids:
@@ -464,19 +535,45 @@ def _revision_checks(draft: str) -> Callable[[str], dict[str, Any]]:
 
 
 def run_pipeline(
-    stories: list[Story], backend: Backend, config: PipelineConfig, store: ResultStore | None = None
+    stories: list[Story],
+    backend: Backend | None,
+    config: PipelineConfig,
+    store: ResultStore | None = None,
+    editor_backend: Backend | None = None,
+    phases: tuple[str, ...] = ALL_PHASES,
 ) -> Summary:
-    """Run all stages for one model over ``stories``.
+    """Run the stages of the chosen phases for one author model over ``stories``.
+
+    Phases: "draft" (P0 continuation, P1 author's note; author model), "edit" (the four editor
+    letters; the fixed editor model if the config has ``[editor]``, else the author model),
+    "revise" (R1, R2–R5, R2x–R5x; author model). Phases not run still read their stored
+    records, so a run can be split across machines (e.g. API author on Spark, editor on mll).
 
     Args:
         stories: Stories to process (their keys must be distinct).
-        backend: Model backend.
-        config: Run config (model id, sampling, mismatched-letter settings).
+        backend: Author model backend (None if neither "draft" nor "revise" is run).
+        config: Run config (model ids, sampling, mismatched-letter settings).
         store: Result store; opened from ``config.store_path`` if not given.
+        editor_backend: Fixed editor backend (required if the config has ``[editor]`` and
+            "edit" is run).
+        phases: Which phases to run now.
 
     Returns:
         Outcome counts per stage and the list of problems.
     """
+    unknown = set(phases) - set(ALL_PHASES)
+    if unknown:
+        raise ValueError(f"unknown phases {sorted(unknown)}; choose from {ALL_PHASES}")
+    run_draft, run_edit, run_revise = (phase in phases for phase in ALL_PHASES)
+    editor = config.editor
+    if (run_draft or run_revise) and backend is None:
+        raise ValueError("the draft and revise phases need the author backend")
+    if run_edit and editor is not None and editor_backend is None:
+        raise ValueError("the config has a fixed [editor]; pass editor_backend to run the edit phase")
+    letters_backend = editor_backend if editor is not None else backend
+    letters_sampling = editor.sampling if editor is not None else config.sampling
+    letters_role = ROLE_EDITOR if editor is not None else ROLE_AUTHOR
+    editor_model = editor.model if editor is not None else None
     store = store if store is not None else ResultStore(config.store_path)
     summary = Summary()
     model, sampling = config.model, config.sampling
@@ -488,6 +585,9 @@ def run_pipeline(
 
     def rid(story: Story, stage: str, donor: str | None = None) -> str:
         return request_id(story.key, model, stage, donor)
+
+    def editor_rid(story: Story, stage: str) -> str:
+        return request_id(story.key, model, stage, editor_model=editor_model)
 
     def skip(stage: str, story: Story, reason: str) -> None:
         summary.add(stage, "skipped", f"{story.key}: {reason}")
@@ -505,7 +605,7 @@ def run_pipeline(
         )
         for story in stories
     ]
-    records = run_stage(STAGE_CONTINUATION, jobs, backend, store, summary)
+    records = run_stage(STAGE_CONTINUATION, jobs, backend, store, summary, run=run_draft)
     drafts = {s.key: t for s in stories if (t := _ok_text(records, rid(s, STAGE_CONTINUATION))) is not None}
 
     # P1: author's note.
@@ -516,7 +616,7 @@ def run_pipeline(
             continue
         prompt = author_note_prompt(story.part_one, drafts[story.key])
         jobs.append(Job(_make_request(rid(story, STAGE_AUTHOR_NOTE), prompt, sampling), STAGE_AUTHOR_NOTE, story.key))
-    records = run_stage(STAGE_AUTHOR_NOTE, jobs, backend, store, summary)
+    records = run_stage(STAGE_AUTHOR_NOTE, jobs, backend, store, summary, run=run_draft)
     notes = {s.key: t for s in stories if (t := _ok_text(records, rid(s, STAGE_AUTHOR_NOTE))) is not None}
 
     # Editors: four lenses, one generate call.
@@ -534,14 +634,18 @@ def run_pipeline(
             draft = drafts[story.key]
             note = notes[story.key] if sees_note else None
             prompt = editor_prompt(lens, story.part_one, draft, note)
-            request = _make_request(rid(story, stage), prompt, sampling)
-            jobs.append(Job(request, stage, story.key, lens=lens, checks=_editor_checks(lens, story.part_one, draft)))
-    records = run_stage("editors", jobs, backend, store, summary)
+            request = _make_request(editor_rid(story, stage), prompt, letters_sampling)
+            checks = _editor_checks(lens, story.part_one, draft)
+            jobs.append(Job(request, stage, story.key, lens=lens, checks=checks, role=letters_role))
+    records = run_stage("editors", jobs, letters_backend, store, summary, run=run_edit)
     letters: dict[tuple[str, Lens], str] = {}
+    letters_not_yet_written: set[tuple[str, Lens]] = set()  # edit phase not run, nothing stored
     for story in stories:
         for lens in LENS_ORDER:
-            record = records.get(rid(story, editor_stages[lens]))
+            record = records.get(editor_rid(story, editor_stages[lens]))
             if record is None:
+                if not run_edit:
+                    letters_not_yet_written.add((story.key, lens))
                 continue
             if record["status"] == STATUS_OK:
                 letters[(story.key, lens)] = record["checks"]["letter"]
@@ -587,12 +691,15 @@ def run_pipeline(
             for stage, letter_story, donor in letter_sources:
                 letter = letters.get((letter_story, lens))
                 if letter is None:
-                    skip(stage, story, f"no usable {lens.value} letter for {letter_story}")
+                    if (letter_story, lens) in letters_not_yet_written:
+                        summary.add(stage, OUTCOME_DEFERRED)  # its letter comes from a later edit phase
+                    else:
+                        skip(stage, story, f"no usable {lens.value} letter for {letter_story}")
                     continue
                 prompt = letter_revision_prompt(story.part_one, draft, letter, n_draft_words)
                 request = _make_request(rid(story, stage, donor), prompt, sampling)
                 jobs.append(Job(request, stage, story.key, donor_story_key=donor, lens=lens, checks=checks))
-    run_stage("revisions", jobs, backend, store, summary)
+    run_stage("revisions", jobs, backend, store, summary, run=run_revise)
     return summary
 
 
@@ -732,9 +839,22 @@ def main(argv: list[str] | None = None) -> int:
         help="vLLM server address, overriding backend.args.base_url in the config (the mll job "
         "starts its server on a port derived from the job id and passes it here)",
     )
+    parser.add_argument(
+        "--editor-base-url",
+        help="the fixed editor's vLLM server address, overriding editor.backend.args.base_url",
+    )
+    parser.add_argument(
+        "--phases",
+        default=",".join(ALL_PHASES),
+        help="comma-separated phases to run now: draft (P0, P1), edit (letters), revise (R1-R5x); "
+        "default all. Phases not run reuse stored records.",
+    )
     args = parser.parse_args(argv)
     if args.first_n is not None and args.split is None:
         parser.error("--first-n needs --split")
+    phases = tuple(p.strip() for p in args.phases.split(",") if p.strip())
+    if not phases or set(phases) - set(ALL_PHASES):
+        parser.error(f"--phases must be a comma-separated subset of {','.join(ALL_PHASES)}")
 
     config = load_config(args.config)
     if args.editors_see_author_note:
@@ -743,6 +863,13 @@ def main(argv: list[str] | None = None) -> int:
         if "base_url" not in config.backend_args:
             parser.error("--base-url given, but the config's backend has no base_url (not a vLLM model)")
         config = dataclasses.replace(config, backend_args={**config.backend_args, "base_url": args.base_url})
+    if args.editor_base_url:
+        if config.editor is None or "base_url" not in config.editor.backend_args:
+            parser.error("--editor-base-url given, but the config has no [editor] with a base_url")
+        editor = dataclasses.replace(
+            config.editor, backend_args={**config.editor.backend_args, "base_url": args.editor_base_url}
+        )
+        config = dataclasses.replace(config, editor=editor)
     keys = args.story_keys.split(",") if args.story_keys else None
     stories = select_stories(
         load_tmas(
@@ -757,10 +884,17 @@ def main(argv: list[str] | None = None) -> int:
     print(
         f"model={config.model} stories={len(stories)} store={config.store_path} "
         f"editors_see_author_note={config.editors_see_author_note} "
-        f"base_url={config.backend_args.get('base_url')}",
+        f"base_url={config.backend_args.get('base_url')} phases={','.join(phases)} "
+        f"editor={config.editor.model if config.editor else '(author)'} "
+        f"editor_base_url={config.editor.backend_args.get('base_url') if config.editor else None}",
         flush=True,
     )
-    summary = run_pipeline(stories, make_backend(config), config)
+    # Build only the backends the chosen phases use (an API author's key is not needed on the
+    # machine that runs only the edit phase, and vice versa).
+    needs_author = PHASE_DRAFT in phases or PHASE_REVISE in phases or (PHASE_EDIT in phases and config.editor is None)
+    backend = make_backend(config) if needs_author else None
+    editor_backend = make_editor_backend(config) if PHASE_EDIT in phases and config.editor else None
+    summary = run_pipeline(stories, backend, config, editor_backend=editor_backend, phases=phases)
     print(summary.render(), flush=True)
     return EXIT_FAILURES if summary.n_problems else 0
 

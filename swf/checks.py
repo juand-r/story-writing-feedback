@@ -29,11 +29,14 @@ from swf.backends.models import MODEL_SPECS
 from swf.donors import assign_donors, load_groups
 from swf.pipeline import (
     LETTER_PARSE_FAILURE,
+    ROLE_AUTHOR,
+    ROLE_EDITOR,
     STAGE_AUTHOR_NOTE,
     STAGE_CONTINUATION,
     STAGE_SELF_REVISION,
     STATUS_OK,
     PipelineConfig,
+    SamplingConfig,
     request_seed,
     stage_names,
 )
@@ -84,9 +87,23 @@ def non_ascii_share(text: str) -> float:
     return sum(ord(c) > 127 for c in chars) / max(len(chars), 1)
 
 
-def expected_settings(config: PipelineConfig, request_id: str) -> dict:
+def _role_settings(config: PipelineConfig, role: str) -> tuple[str, SamplingConfig, dict]:
+    """(model, sampling, backend args) of whichever model wrote a record of this role."""
+    if role == ROLE_EDITOR:
+        if config.editor is None:
+            raise ValueError("an editor record, but the config has no [editor]")
+        return config.editor.model, config.editor.sampling, config.editor.backend_args
+    return config.model, config.sampling, config.backend_args
+
+
+def is_open_role(config: PipelineConfig, role: str) -> bool:
+    """True if the model of this role is served by vLLM (has a base_url)."""
+    return "base_url" in _role_settings(config, role)[2]
+
+
+def expected_settings(config: PipelineConfig, request_id: str, role: str = ROLE_AUTHOR) -> dict:
     """What the config says this request should have sent (only keys we can check)."""
-    s, args = config.sampling, config.backend_args
+    model, s, args = _role_settings(config, role)
     expected = {
         "temperature": s.temperature,
         "top_p": s.top_p,
@@ -98,7 +115,7 @@ def expected_settings(config: PipelineConfig, request_id: str) -> dict:
         expected["output_config"] = {"effort": args["effort"]}
     if "extra_body" in args:
         expected["extra_body"] = args["extra_body"]
-    spec = MODEL_SPECS.get(config.model)  # None only for the test FakeBackend's model
+    spec = MODEL_SPECS.get(model)  # None only for the test FakeBackend's model
     if spec is not None and spec.max_output_tokens is not None:  # API models: the full output limit must be sent
         expected["max_tokens" if spec.backend == "anthropic" else "max_completion_tokens"] = spec.max_output_tokens
     return expected
@@ -125,9 +142,10 @@ def check_store(
     """
     out = CheckResult()
     lines, hard = out.lines, out.hard
-    is_open = "base_url" in config.backend_args
-    if is_open and max_model_len is None:
-        raise ValueError("max_model_len is required for an open (vLLM) model")
+    roles = {r.get("role", ROLE_AUTHOR) for r in records}
+    any_open = any(is_open_role(config, role) for role in roles | {ROLE_AUTHOR})
+    if any_open and max_model_len is None:
+        raise ValueError("max_model_len is required when the author or the editor is an open (vLLM) model")
     editor_stages, matched, mismatched = stage_names(config.editors_see_author_note)
     editor_stage_set = set(editor_stages.values())
     lens_of_editor = {stage: lens for lens, stage in editor_stages.items()}
@@ -182,22 +200,25 @@ def check_store(
         sent = r["result"]["extra"].get("sent_params", {})
         wrong = [
             f"{key}={sent.get(key)!r} (config: {value!r})"
-            for key, value in expected_settings(config, r["request_id"]).items()
+            for key, value in expected_settings(config, r["request_id"], r.get("role", ROLE_AUTHOR)).items()
             if sent.get(key) != value
         ]
         if wrong:
             hard.append(f"{r['request_id']}: sent " + ", ".join(wrong))
 
-    # 4. Open models: no thinking text, and the server context length.
+    # 4. Open models (author or editor): no thinking text, and the server context length.
     n_thinking = 0
-    for r in records:
+    open_records = [r for r in records if is_open_role(config, r.get("role", ROLE_AUTHOR))]
+    for r in open_records:
         res = r["result"]
-        if is_open and (res["reasoning"] or any(m in res["text"] for m in THINK_MARKERS)):
+        if res["reasoning"] or any(m in res["text"] for m in THINK_MARKERS):
             n_thinking += 1
             hard.append(f"{r['request_id']}: thinking text present (reasoning field or marker in text)")
-    lines.append(f"open model: {is_open}; records with thinking text: {n_thinking}")
-    if is_open:
-        seen = Counter(r["result"]["extra"].get("server_max_model_len") for r in records)
+    editor_label = config.editor.model if config.editor else "(author)"
+    lines.append(f"author: {config.model}; editor: {editor_label}; roles in store: {sorted(roles)}")
+    lines.append(f"records from open (vLLM) models: {len(open_records)}; with thinking text: {n_thinking}")
+    if open_records:
+        seen = Counter(r["result"]["extra"].get("server_max_model_len") for r in open_records)
         lines.append(f"server max_model_len: {dict(seen)}")
         if set(seen) != {max_model_len}:
             hard.append(f"server max_model_len {dict(seen)}, expected {max_model_len}")
@@ -298,7 +319,7 @@ def check_store(
             lines.append(f"- {r['request_id']}: repeated 4-grams {rep:.2f}, non-ASCII {non_ascii:.2f}")
         # Gemma-4's thinking markers are special tokens vLLM strips from the text, so leaked
         # thinking would show as plain text starting with "thought".
-        if is_open and text.lstrip().lower().startswith("thought"):
+        if is_open_role(config, r.get("role", ROLE_AUTHOR)) and text.lstrip().lower().startswith("thought"):
             flagged += 1
             lines.append(f"- {r['request_id']}: starts with 'thought' (possible leaked thinking; read it)")
     if not flagged:
