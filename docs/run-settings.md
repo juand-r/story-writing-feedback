@@ -121,3 +121,13 @@ letters (`configs/diag/qwen-degeneration-prompts.jsonl`, built by `build_degener
 4. CPU check: do the two environments give the same config, tokenizer and prompt tokens?
 Answers are capped at 4,096 tokens (diagnosis only; every original salad began by ~1,700 tokens).
 Outputs: `outputs/diag-qwen-degeneration/`. No experiment setting changes until JD decides.
+
+**Result 2026-11-18 — transformers 5.5.4 vs 5.8.0 (job 127727 + `scripts/diag/tokenizer_*.py`).**
+The parsed model config is identical. The tokenizer is not: 5.5.4 loads Qwen's own
+`tokenizer.json` as is (class `TokenizersBackend`); 5.8.0 builds `Qwen2Tokenizer` and replaces the
+file's pre-tokenizer rule (`[\p{L}\p{M}]+` becomes `\p{L}+`), so the two split text differently
+only around Unicode combining marks (Thai, Telugu, Devanagari vowel signs, ...). All 19 diagnosis
+prompts tokenize identically; 12 of 19 stored answers (the ones containing word salad) do not.
+TMAS contains no combining marks, and in the canary-v2 stores they occur only in prompts that
+already contain earlier word salad. So the transformers version cannot have started the word salad.
+(Which split matches Qwen's training is not established; 5.5.4 follows the shipped file.)
