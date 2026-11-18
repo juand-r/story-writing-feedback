@@ -103,7 +103,9 @@ For each story and each model:
 ### 4.2 Edit and revise
 Four editor letters, each from one call: the P2 wrapper + one lens + the
 letter instructions. The editor writes private NOTES and then a LETTER; the
-author sees only the LETTER.
+author sees only the LETTER. **A letter that turns into word salad is thrown out and written
+again** (JD 2026-11-18): up to 3 tries, each with its own request id and seed; the author only
+ever sees the first try that is not word salad (`docs/run-settings.md`, 2026-11-18).
 
 | Revision | Input to the author | Prompt |
 |---|---|---|

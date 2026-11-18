@@ -30,12 +30,13 @@ import sys
 import tomllib
 from collections import Counter
 from collections.abc import Callable
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Any, Protocol
 
 from swf.backends.base import BatchGenerationError, vllm_extra_body
 from swf.data import DEFAULT_DATA_DIR, PARAGRAPH_SEP, TMAS_SPLITS, load_tmas
+from swf.degeneration import is_degenerate, min_function_word_share
 from swf.donors import assign_donors, load_groups
 from swf.parse import (
     REQUIRED_LETTER_HEADINGS,
@@ -91,6 +92,13 @@ EDITOR_PREFIX = "editor="
 ROLE_AUTHOR = "author"
 ROLE_EDITOR = "editor"
 OUTCOME_DEFERRED = "deferred"  # summary outcome: the job belongs to a phase not run now
+# JD 2026-11-18: an editor letter that turns into word salad is discarded and written again.
+# The discarded answer stays in the store (status failed, reason DEGENERATE_LETTER); the new try
+# has its own request id ("...|attempt=2|editor=...") and therefore its own seed.
+DEGENERATE_LETTER = "degenerate letter (word salad)"
+ATTEMPT_PREFIX = "attempt="
+MAX_LETTER_ATTEMPTS = 3  # the first letter plus at most two replacements
+OUTCOME_REWRITTEN = "rewritten"  # summary outcome: a degenerate letter was replaced by a good one
 PHASE_DRAFT, PHASE_EDIT, PHASE_REVISE = "draft", "edit", "revise"
 ALL_PHASES = (PHASE_DRAFT, PHASE_EDIT, PHASE_REVISE)
 
@@ -348,7 +356,16 @@ class Summary:
 
     def render(self) -> str:
         """Human-readable table of outcomes and the list of problems."""
-        outcomes = ("ok", "truncated", "failed", "skipped", "cached", OUTCOME_REPARSED, OUTCOME_DEFERRED)
+        outcomes = (
+            "ok",
+            "truncated",
+            "failed",
+            "skipped",
+            "cached",
+            OUTCOME_REPARSED,
+            OUTCOME_REWRITTEN,
+            OUTCOME_DEFERRED,
+        )
         lines = ["stage            " + "".join(f"{name:>10}" for name in outcomes)]
         for stage, counter in self.counts.items():
             lines.append(f"{stage:<17}" + "".join(f"{counter[name]:>10}" for name in outcomes))
@@ -377,12 +394,23 @@ class Job:
 
 
 def request_id(
-    story_key: str, model: str, stage: str, donor_story_key: str | None = None, editor_model: str | None = None
+    story_key: str,
+    model: str,
+    stage: str,
+    donor_story_key: str | None = None,
+    editor_model: str | None = None,
+    attempt: int = 1,
 ) -> str:
-    """Deterministic request id: "<story>|<author model>|<stage>[|donor=<story>][|editor=<model>]"."""
+    """Deterministic request id:
+    "<story>|<author model>|<stage>[|donor=<story>][|attempt=<n>][|editor=<model>]".
+    Attempt 1 (the first letter) has no attempt part, so ids from before 2026-11-18 are unchanged."""
     parts = [story_key, model, stage]
     if donor_story_key is not None:
         parts.append(DONOR_PREFIX + donor_story_key)
+    if attempt != 1:
+        if attempt < 1:
+            raise ValueError(f"attempt must be >= 1, got {attempt}")
+        parts.append(f"{ATTEMPT_PREFIX}{attempt}")
     if editor_model is not None:
         parts.append(EDITOR_PREFIX + editor_model)
     return ID_SEPARATOR.join(parts)
@@ -414,6 +442,18 @@ def _make_request(rid: str, prompt: Prompt, sampling: SamplingConfig) -> ChatReq
     )
 
 
+class DegenerateLetterError(ValueError):
+    """An editor answer that turned into word salad (swf.degeneration.is_degenerate)."""
+
+
+def is_degenerate_letter_record(record: dict[str, Any]) -> bool:
+    """True if this stored editor record must be replaced: rejected as word salad when written,
+    or (records written before 2026-11-18) accepted then but word salad by today's test."""
+    if (record["failure_reason"] or "").startswith(DEGENERATE_LETTER):
+        return True
+    return record["status"] == STATUS_OK and is_degenerate(record["result"]["text"])
+
+
 def _classify(result: ChatResult) -> tuple[str, str | None]:
     if result.finish_reason == FINISH_TRUNCATED:
         return STATUS_TRUNCATED, f"finish_reason={FINISH_TRUNCATED!r}: output cut off by the length limit"
@@ -430,6 +470,8 @@ def _build_record(job: Job, result: ChatResult) -> dict[str, Any]:
     if status == STATUS_OK and job.checks is not None:
         try:
             checks = job.checks(result.text)
+        except DegenerateLetterError as error:
+            status, reason = STATUS_FAILED, f"{DEGENERATE_LETTER}: {error}"
         except LetterParseError as error:
             status, reason = STATUS_FAILED, f"{LETTER_PARSE_FAILURE}: {error}"
     return {
@@ -540,6 +582,9 @@ def _ok_text(records: dict, rid: str) -> str | None:
 
 def _editor_checks(lens: Lens, part_one: str, draft: str) -> Callable[[str], dict[str, Any]]:
     def checks(text: str) -> dict[str, Any]:
+        # Word salad first: a degenerate answer is discarded and rewritten, whether or not it parses.
+        if is_degenerate(text):
+            raise DegenerateLetterError(f"lowest function-word share {min_function_word_share(text):.2f}")
         letter = extract_letter(text)
         headings = check_letter_headings(letter, lens)
         story = part_one + PARAGRAPH_SEP + draft
@@ -613,8 +658,8 @@ def run_pipeline(
     def rid(story: Story, stage: str, donor: str | None = None) -> str:
         return request_id(story.key, model, stage, donor)
 
-    def editor_rid(story: Story, stage: str) -> str:
-        return request_id(story.key, model, stage, editor_model=editor_model)
+    def editor_rid(story: Story, stage: str, attempt: int = 1) -> str:
+        return request_id(story.key, model, stage, editor_model=editor_model, attempt=attempt)
 
     def skip(stage: str, story: Story, reason: str) -> None:
         summary.add(stage, "skipped", f"{story.key}: {reason}")
@@ -668,15 +713,56 @@ def run_pipeline(
             checks = _editor_checks(lens, story.part_one, draft)
             jobs.append(Job(request, stage, story.key, lens=lens, checks=checks, role=letters_role))
     records = run_stage("editors", jobs, letters_backend, store, summary, run=run_edit)
+    # Word-salad letters are discarded and written again (JD 2026-11-18): attempt 2, then 3.
+    job_of = {(job.story_key, job.lens): job for job in jobs}
+    story_of = {story.key: story for story in stories}
+
+    def attempt_job(job: Job, attempt: int) -> Job:
+        new_rid = editor_rid(story_of[job.story_key], job.stage, attempt)
+        seed = None if letters_sampling.seed is None else request_seed(letters_sampling.seed, new_rid)
+        return replace(job, request=replace(job.request, request_id=new_rid, seed=seed))
+
+    for attempt in range(2, MAX_LETTER_ATTEMPTS + 1):
+        retries = []
+        for job in job_of.values():
+            previous = store.records.get(attempt_job(job, attempt - 1).request.request_id)
+            if previous is not None and is_degenerate_letter_record(previous):
+                retries.append(attempt_job(job, attempt))
+        if not retries:
+            break
+        run_stage(f"editors (attempt {attempt})", retries, letters_backend, store, summary, run=run_edit)
+
     letters: dict[tuple[str, Lens], str] = {}
     letters_not_yet_written: set[tuple[str, Lens]] = set()  # edit phase not run, nothing stored
     for story in stories:
         for lens in LENS_ORDER:
-            record = records.get(editor_rid(story, editor_stages[lens]))
-            if record is None:
+            job = job_of.get((story.key, lens))
+            if job is None:
+                continue  # skipped above (no draft or no note)
+            stage = editor_stages[lens]
+            tries = []  # stored attempts, in order, up to and including the first usable one
+            for attempt in range(1, MAX_LETTER_ATTEMPTS + 1):
+                record = store.records.get(editor_rid(story, stage, attempt))
+                if record is None:
+                    break
+                tries.append(record)
+                if not is_degenerate_letter_record(record):
+                    break
+            if not tries:
                 if not run_edit:
                     letters_not_yet_written.add((story.key, lens))
                 continue
+            record = tries[-1]
+            if is_degenerate_letter_record(record):
+                # Every stored try is word salad: a later edit phase may still write the next try;
+                # after MAX_LETTER_ATTEMPTS the failures stay counted as problems.
+                if not run_edit and len(tries) < MAX_LETTER_ATTEMPTS:
+                    letters_not_yet_written.add((story.key, lens))
+                continue
+            for discarded in tries[:-1]:
+                if discarded["status"] != STATUS_OK:
+                    summary.resolve(stage, discarded["status"], discarded["request_id"])
+                summary.add(stage, OUTCOME_REWRITTEN)  # counted, not a problem
             if record["status"] == STATUS_OK:
                 letters[(story.key, lens)] = record["checks"]["letter"]
             elif (record["failure_reason"] or "").startswith(LETTER_PARSE_FAILURE):
@@ -688,8 +774,8 @@ def run_pipeline(
                 except LetterParseError:
                     continue
                 letters[(story.key, lens)] = checks["letter"]
-                summary.resolve(editor_stages[lens], record["status"], record["request_id"])
-                summary.add(editor_stages[lens], OUTCOME_REPARSED)  # counted, not a problem
+                summary.resolve(stage, record["status"], record["request_id"])
+                summary.add(stage, OUTCOME_REPARSED)  # counted, not a problem
 
     # Revisions: R1, R2–R5 and (optionally) R2x–R5x, one generate call.
     donors: dict[str, str] = {}
@@ -752,6 +838,7 @@ class FakeBackend:
         truncate_ids: frozenset[str] = frozenset(),
         no_letter_ids: frozenset[str] = frozenset(),
         crash_on_stage: str | None = None,
+        salad_ids: frozenset[str] = frozenset(),
     ) -> None:
         """Create the backend.
 
@@ -760,11 +847,13 @@ class FakeBackend:
             truncate_ids: Request ids answered with ``finish_reason="length"``.
             no_letter_ids: Editor request ids answered without a LETTER heading.
             crash_on_stage: If a batch contains a request of this stage, raise RuntimeError.
+            salad_ids: Request ids answered with word salad (no function words).
         """
         self.model = model
         self.truncate_ids = truncate_ids
         self.no_letter_ids = no_letter_ids
         self.crash_on_stage = crash_on_stage
+        self.salad_ids = salad_ids
         self.calls: list[list[str]] = []
 
     @staticmethod
@@ -784,6 +873,8 @@ class FakeBackend:
         return tail.split("\n\n")[0].strip()
 
     def _text(self, request: ChatRequest) -> str:
+        if request.request_id in self.salad_ids:
+            return " ".join(f"Pregnancy{i} SiderPointer Schoolindirizzo" for i in range(120))
         stage = self.stage_of(request)
         if stage == STAGE_CONTINUATION:
             return f"Draft for {request.request_id} went on. It ended quietly."

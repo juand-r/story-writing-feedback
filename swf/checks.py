@@ -27,6 +27,13 @@ from dataclasses import dataclass, field
 
 from swf.backends.base import vllm_extra_body
 from swf.backends.models import MODEL_SPECS
+from swf.degeneration import (  # noqa: F401  (re-exported: scripts import them from swf.checks)
+    DEGENERATE_FUNCTION_WORD_SHARE,
+    FUNCTION_WORD_STEP,
+    FUNCTION_WORD_WINDOW,
+    FUNCTION_WORDS,
+    min_function_word_share,
+)
 from swf.donors import assign_donors, load_groups
 from swf.parse import LetterParseError, extract_letter
 from swf.pipeline import (
@@ -40,6 +47,7 @@ from swf.pipeline import (
     STATUS_OK,
     PipelineConfig,
     SamplingConfig,
+    is_degenerate_letter_record,
     request_seed,
     stage_names,
 )
@@ -54,18 +62,6 @@ TYPOGRAPHIC = "‘’“”—–…«»"
 AIMS_LABELS = ("CONCUR", "NOT YET", "EXTEND", "DIVERGE")
 MAX_LETTER_PARSE_FAILURE_SHARE = 0.10  # red-team brief: at least 90% of letters parse
 PREFIX_PROBE_CHARS = 200  # a text whose first 200 characters occur in Part One repeats Part One
-# Degeneration ("word salad"): English prose is ~25-50% short function words in any 200-word
-# stretch; random-word output has almost none. Calibrated on canary v1 (2026-11-17): GPT-5.5
-# and Opus 5.5 texts never fell below 0.27 (letters lowest, because of headings and quotations);
-# Llama-3.1-8B at temperature 1.2 fell to 0.00. Repetition checks do not catch this.
-FUNCTION_WORDS = frozenset(
-    "the a an of and to in that it is was he she they i you we his her their its on for with as at by "
-    "from but not or be have had has this which who what when there were are been would could will "
-    "said all one so if into out up then than them him me my your our no just about over only".split()
-)
-FUNCTION_WORD_WINDOW = 200
-FUNCTION_WORD_STEP = 50
-DEGENERATE_FUNCTION_WORD_SHARE = 0.15
 LATIN_END = 0x024F  # Basic Latin through Latin Extended-B
 GENERAL_PUNCTUATION = range(0x2000, 0x2070)  # curly quotes, dashes, ellipsis: normal English prose
 MIN_FOREIGN_CHARS = 2
@@ -106,17 +102,6 @@ def repeat_share(text: str, n: int = REPEAT_NGRAM) -> float:
         return 0.0
     counts = Counter(grams)
     return sum(c for c in counts.values() if c > 1) / len(grams)
-
-
-def min_function_word_share(text: str) -> float:
-    """Lowest share of function words over sliding 200-word windows (whole text if shorter)."""
-    words = re.findall(r"[a-z']+", text.lower())
-    if len(words) <= FUNCTION_WORD_WINDOW:
-        return sum(w in FUNCTION_WORDS for w in words) / max(len(words), 1)
-    return min(
-        sum(w in FUNCTION_WORDS for w in words[i : i + FUNCTION_WORD_WINDOW]) / FUNCTION_WORD_WINDOW
-        for i in range(0, len(words) - FUNCTION_WORD_WINDOW + 1, FUNCTION_WORD_STEP)
-    )
 
 
 def non_ascii_share(text: str) -> float:
@@ -193,6 +178,23 @@ def check_store(
     # 1. Status. Letter-parse failures are allowed up to a share of letters; everything else is hard.
     statuses = Counter(r["status"] for r in records)
     lines.append(f"status counts: {dict(statuses)}")
+    # Letters: one group per (story, editor stage), holding every try. Since 2026-11-18 a word-salad
+    # letter is discarded and written again ("|attempt=2", "|attempt=3"); a discarded try with a
+    # usable replacement is fine. The usable letter is the first try that is not word salad.
+    letter_groups: dict[tuple[str, str], list[dict]] = defaultdict(list)
+    for r in records:
+        if r["stage"] in editor_stage_set:
+            letter_groups[(r["story_key"], r["stage"])].append(r)
+    discarded_ids: set[str] = set()  # word-salad tries that a later usable try replaced
+    unreplaced_salad: list[dict] = []  # groups whose every try is word salad (last try listed)
+    for group in letter_groups.values():
+        salad = [r for r in group if is_degenerate_letter_record(r)]
+        if len(salad) < len(group):
+            discarded_ids |= {r["request_id"] for r in salad}
+        else:
+            unreplaced_salad.append(group[-1])
+    if discarded_ids:
+        lines.append(f"word-salad letters discarded and rewritten: {sorted(discarded_ids)}")
     # A letter that failed to parse when stored but parses with the current parser is recovered
     # (the pipeline uses it too, see run_pipeline); only letters that still fail count.
     parse_failures, recovered = [], []
@@ -207,9 +209,9 @@ def check_store(
         lines.append(f"letters recovered by the current parser: {[r['request_id'] for r in recovered]}")
     parse_failure_ids = {r["request_id"] for r in parse_failures + recovered}
     for r in records:
-        if r["status"] != STATUS_OK and r["request_id"] not in parse_failure_ids:
+        if r["status"] != STATUS_OK and r["request_id"] not in parse_failure_ids | discarded_ids:
             hard.append(f"{r['request_id']}: {r['status']} ({r['failure_reason']})")
-    n_letters = sum(r["stage"] in editor_stage_set for r in records)
+    n_letters = len(letter_groups)
     lines.append(f"letter-parse failures: {len(parse_failures)}/{n_letters} letters (read each one)")
     lines += [f"  - {r['request_id']}: {r['failure_reason']}" for r in parse_failures]
     if n_letters and len(parse_failures) / n_letters > MAX_LETTER_PARSE_FAILURE_SHARE:
@@ -224,7 +226,7 @@ def check_store(
         groups = load_groups(config.donor_groups_path) if config.donor_groups_path else None
         donors = assign_donors(story_keys, config.donor_seed, groups)
     excused: set[tuple[str, str]] = set()
-    for r in parse_failures:
+    for r in parse_failures + unreplaced_salad:
         lens = lens_of_editor[r["stage"]]
         excused.add((r["story_key"], matched[lens]))
         excused |= {(story, mismatched[lens]) for story, donor in donors.items() if donor == r["story_key"]}
@@ -243,7 +245,24 @@ def check_store(
         if missing:
             hard.append(f"{story}: missing stages {sorted(missing)}")
     if excused:
-        lines.append(f"revisions not run because their letter failed to parse: {sorted(excused)}")
+        lines.append(f"revisions not run because their letter failed (parse or word salad): {sorted(excused)}")
+
+    # 2b. Every letter-based revision was given the usable letter (never a discarded word-salad try).
+    usable_letter: dict[tuple[str, str], str] = {}
+    for key, group in letter_groups.items():
+        good = [r for r in group if not is_degenerate_letter_record(r)]
+        if good and good[0]["status"] == STATUS_OK:
+            usable_letter[key] = good[0]["checks"]["letter"]
+        elif good and good[0]["request_id"] in {x["request_id"] for x in recovered}:
+            usable_letter[key] = extract_letter(good[0]["result"]["text"])
+    revision_stages = set(matched.values()) | set(mismatched.values())
+    for r in records:
+        if r["stage"] not in revision_stages or r["status"] != STATUS_OK:
+            continue
+        letter_story = r["donor_story_key"] or r["story_key"]
+        letter = usable_letter.get((letter_story, editor_stages[Lens(r["lens"])]))
+        if letter is None or letter not in r["result"]["request"]["user"]:
+            hard.append(f"{r['request_id']}: its prompt does not contain the usable letter for {letter_story}")
 
     # 3a. Which model wrote each record: letters from the editor (or the author, if no [editor]),
     # everything else from the author; the role, the request id and the reported model must agree.
@@ -383,7 +402,9 @@ def check_store(
     degenerate = []
     for r in records:
         if r["status"] != STATUS_OK and not (r["failure_reason"] or "").startswith(LETTER_PARSE_FAILURE):
-            continue
+            continue  # failed records (including word-salad letters) are reported in section 1
+        if r["request_id"] in discarded_ids:
+            continue  # a word-salad letter written before 2026-11-18 and since replaced
         share = min_function_word_share(r["result"]["text"])
         if share < DEGENERATE_FUNCTION_WORD_SHARE:
             degenerate.append(r["request_id"])

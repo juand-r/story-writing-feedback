@@ -240,3 +240,29 @@ not excluded, but none appeared in 200 runs. It is rare: 2 garbage starts in abo
 generations at 1.2 (80 in canary v2, 455 diagnosis re-runs, 200 probe runs), 0 in 260 at the
 recommended settings. Cause not found. The checker's word-salad test flags such a letter as a hard
 failure, so it cannot pass a run silently.
+
+## Decision 2026-11-18 — a word-salad letter is thrown out and written again (JD)
+
+JD: "a letter that turns out to be word salad should be tossed, and another one generated."
+Before, such a letter reached the author and the checker failed the run afterwards.
+
+- **Test:** the same word-salad test as the checker (`swf/degeneration.py`: some 200-word stretch
+  with under 15% function words), applied to the editor's whole answer, before parsing.
+- **What happens:** the answer is stored as failed (reason "degenerate letter (word salad)") and the
+  editor writes the letter again under a new request id, `...|attempt=2|editor=<model>` (then
+  `attempt=3`); each try gets its own seed from its id. At most 3 tries (`MAX_LETTER_ATTEMPTS`).
+  The author gets the first try that is not word salad. Discarded tries stay in the store.
+- **If all 3 tries are word salad** the letter counts as failed: its revisions are not run and the
+  checker reports a hard failure.
+- **Older stores:** a letter accepted before this change that is word salad by the test is treated
+  the same way when the edit phase runs again (a new try is written; the old record is kept). If
+  revisions were already written with it, the pipeline refuses to continue (their prompts would
+  differ), so such a store must be redone under a new store path.
+- **Split runs** (letters on mll, revisions on Spark): a revision whose letter still needs another
+  try waits ("deferred") until an edit phase writes it.
+- **Checker:** counts each letter once (not once per try); accepts a discarded try that has a usable
+  replacement; and checks that every letter-based revision's prompt contains the usable letter
+  (hard failure otherwise). Unparseable letters (no LETTER heading) are unchanged: not rewritten,
+  allowed up to 10%.
+- **Applies from the next job.** The canary-v3 jobs already running (Gemma 127888, letters for
+  GPT/Opus 127886) use the previous code; the new code is copied to mll only after they finish.
