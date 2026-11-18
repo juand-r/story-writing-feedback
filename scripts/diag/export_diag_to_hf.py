@@ -62,6 +62,8 @@ def main() -> int:
     parser.add_argument("--model", default=MODEL)
     parser.add_argument("--job-id", default=JOBS)
     parser.add_argument("--description", default=DESCRIPTION)
+    parser.add_argument("--condition-doc", help="column description for `condition` (default: the Qwen conditions)")
+    parser.add_argument("--request-doc", help="column description for `request_id` (default: Qwen's)")
     args = parser.parse_args()
     KeyHandler.set_env_key()
     rows = []
@@ -86,6 +88,11 @@ def main() -> int:
             )
     if not rows:
         raise SystemExit(f"no gen-*.jsonl rows in {args.dir}")
+    columns = dict(COLUMNS)
+    if args.condition_doc:
+        columns["condition"] = args.condition_doc
+    if args.request_doc:
+        columns["request_id"] = args.request_doc
     commit = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
     dataset = Dataset.from_list(rows)
     metadata = {
@@ -102,7 +109,7 @@ def main() -> int:
         "hyperparameters": {"max_tokens": 4096, "see_column": "sent"},
     }
     tags = [EXPERIMENT, "diagnosis"]
-    readme = _generate_readme(dataset, args.dataset, metadata, tags, get_org(), COLUMNS).replace(
+    readme = _generate_readme(dataset, args.dataset, metadata, tags, get_org(), columns).replace(
         "license: mit", f"license: {LICENSE}", 1
     )
     if f"license: {LICENSE}" not in readme:
@@ -112,7 +119,7 @@ def main() -> int:
         dataset_name=args.dataset,
         metadata=metadata,
         tags=tags,
-        column_descriptions=COLUMNS,
+        column_descriptions=columns,
         readme=readme,
     )
     back = load_dataset(repo_id, split="train")
