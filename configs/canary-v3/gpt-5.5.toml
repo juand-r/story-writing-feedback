@@ -1,0 +1,42 @@
+# Canary v3 (fixed editor Qwen3.8-27B at Qwen's recommended settings), GPT-5.5 (OpenAI API). Pinned version of gpt-5.5.
+model = "gpt-5.5-2026-04-23"
+store_path = "outputs/canary-v3/gpt-5.5.jsonl"
+target_word_fraction = 0.4
+paragraph_window = 0.05
+mismatched_letters = true
+donor_seed = 0
+donor_groups_path = "annotations/tmas_prompt_groups.csv"
+editors_see_author_note = false
+
+# JD 2026-11-17: API defaults (no temperature/top-p sent), medium effort (below).
+[sampling]
+
+[backend]
+factory = "swf.backends:make_backend"
+
+[backend.args]
+reasoning_effort = "medium"
+
+
+# Fixed editor Qwen3.8-27B with Qwen's recommended thinking-off settings (JD 2026-11-18,
+# docs/run-settings.md "Decision 2026-11-18"): at 1.2 / 0.95 ~10% of its answers were word salad.
+# It runs on mll; base_url is overridden there with --editor-base-url.
+[editor]
+model = "Qwen/Qwen3.8-27B"
+
+[editor.sampling]
+temperature = 0.7
+top_p = 0.8
+top_k = 20
+min_p = 0.0
+presence_penalty = 1.5
+repetition_penalty = 1.0
+seed = 20261117
+
+[editor.backend]
+factory = "swf.backends:make_backend"
+
+[editor.backend.args]
+base_url = "http://localhost:8001/v1"
+revision = "37561816e66b5b9153b1b64c10968c18c1e6f4a0"
+extra_body = { chat_template_kwargs = { enable_thinking = false } }
