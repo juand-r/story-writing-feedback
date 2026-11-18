@@ -190,3 +190,15 @@ def test_revision_prompts_sent_add_jds_sentences_after_the_instructions():
     assert letter_extra in built and "approximately 100 words" in built and built.endswith("the letter")
     built = prompts.self_revision_prompt("P1 text", "draft text", "my note", 100).user
     assert self_extra in built and built.endswith("my note")
+
+
+def test_end_reminder_option_appends_the_request_after_the_letter_or_note():
+    built = prompts.letter_revision_prompt("P1", "draft", "the letter", 100, reminder_at_end=True).user
+    assert built.endswith("EDITOR'S LETTER:\nthe letter\n\n" + prompts.END_REMINDER_LETTER)
+    assert prompts.END_REMINDER_LETTER.startswith("Now write your revised Part Two. Make real revisions;")
+    built = prompts.self_revision_prompt("P1", "draft", "my note", 100, reminder_at_end=True).user
+    assert (
+        built.endswith("my note\n\n" + prompts.END_REMINDER_SELF) and "If you *really*" not in prompts.END_REMINDER_SELF
+    )
+    default = prompts.letter_revision_prompt("P1", "draft", "the letter", 100).user
+    assert default.endswith("the letter")  # off by default

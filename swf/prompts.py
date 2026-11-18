@@ -220,6 +220,11 @@ def _add_after_instructions(template: str, addition: str) -> str:
 P3_SELF_REVISION_SENT = _add_after_instructions(P3_SELF_REVISION, REAL_REVISION_SELF)
 P4_EDITOR_LETTER_REVISION_SENT = _add_after_instructions(P4_EDITOR_LETTER_REVISION, REAL_REVISION_LETTER)
 
+# Diagnosis option (2026-11-18; JD agreed to test it on Qwen and Gemma): the same request repeated at
+# the very end of the prompt, after the note or letter, right before the model starts writing.
+END_REMINDER_SELF = f"Now write your revised Part Two. {REAL_REVISION_SELF}"
+END_REMINDER_LETTER = f"Now write your revised Part Two. {REAL_REVISION_LETTER}"
+
 # Not in the brainstorm's P1. Labels copied from P3 so that P1 can show the story "below".
 P1_STORY_BLOCK = """PART ONE (fixed):
 {prefix}
@@ -338,14 +343,21 @@ def editor_prompt(lens: Lens, prefix: str, draft: str, author_note: str | None =
     return Prompt(system=EDITOR_AND_REVISION_SYSTEM, user=user)
 
 
-def self_revision_prompt(prefix: str, draft: str, author_note: str, n_draft_words: int) -> Prompt:
-    """P3: the author revises Part Two with only its own note."""
+def self_revision_prompt(
+    prefix: str, draft: str, author_note: str, n_draft_words: int, reminder_at_end: bool = False
+) -> Prompt:
+    """P3: the author revises Part Two with only its own note (optionally ending with END_REMINDER_SELF)."""
     user = fill(P3_SELF_REVISION_SENT, n_draft_words=n_draft_words, prefix=prefix, draft=draft, author_note=author_note)
+    if reminder_at_end:
+        user = f"{user}\n\n{END_REMINDER_SELF}"
     return Prompt(system=EDITOR_AND_REVISION_SYSTEM, user=user)
 
 
-def letter_revision_prompt(prefix: str, draft: str, editor_letter: str, n_draft_words: int) -> Prompt:
-    """P4: the author revises Part Two after reading one editor's letter."""
+def letter_revision_prompt(
+    prefix: str, draft: str, editor_letter: str, n_draft_words: int, reminder_at_end: bool = False
+) -> Prompt:
+    """P4: the author revises Part Two after reading one editor's letter (optionally ending with
+    END_REMINDER_LETTER)."""
     user = fill(
         P4_EDITOR_LETTER_REVISION_SENT,
         n_draft_words=n_draft_words,
@@ -353,4 +365,6 @@ def letter_revision_prompt(prefix: str, draft: str, editor_letter: str, n_draft_
         draft=draft,
         editor_letter=editor_letter,
     )
+    if reminder_at_end:
+        user = f"{user}\n\n{END_REMINDER_LETTER}"
     return Prompt(system=EDITOR_AND_REVISION_SYSTEM, user=user)

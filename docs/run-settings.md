@@ -389,3 +389,18 @@ paragraphs (2+ near-repeats). Canary v4 counts: Llama 29/45 remark openings, 5 c
 Qwen, Gemma none. Closing remarks were absent in v3 (0 by this check): the new revision sentence may
 invite comments on the letter (untested). Length: GPT-5.5 revisions average 1.46x the draft
 (45/45 outside ±10%; v3 1.42x), Llama 32/45, Qwen 11/45, Gemma 7/45, Opus 3/45 outside.
+
+## 2026-11-18 — reminder test (JD agreed): the request repeated at the end of the prompt
+
+Qwen and Gemma kept copying the draft after the "make real revisions" sentences (canary v4). In the
+revision prompts the instructions come first and 1,500–3,000 words of story, draft and note/letter
+follow. Test: repeat the request as the last thing in the prompt, right before the model writes.
+- Self-revision ends with: "Now write your revised Part Two. Make real revisions; do not return the
+  draft unchanged." Letter revisions end with the same plus "If you *really* think your draft needs
+  no revisions, please say so briefly and why, rather than writing the draft." (`swf.prompts`
+  `END_REMINDER_SELF`, `END_REMINDER_LETTER`; config key `revision_reminder_at_end = true`, off by default.)
+- Qwen and Gemma only, the 5 canary stories, revisions only (drafts, notes, letters reused from canary
+  v4): `configs/diag-reminder/`, `scripts/canary-v4/submit_mll.sh <qwen|gemma> diag-reminder`.
+- Outcome decides: copying drops -> the instruction's position was the cause; JD then decides whether
+  to adopt it for all five authors (every author's revisions re-run). Copying stays -> these models
+  deliberately keep the draft; report copy rates with every comparison.

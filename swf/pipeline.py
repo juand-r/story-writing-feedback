@@ -173,6 +173,9 @@ class PipelineConfig:
     donor_groups_path: Path | None = None
     # None: the author model also writes the editor letters. Otherwise this model does.
     editor: EditorConfig | None = None
+    # Diagnosis option (2026-11-18, off by default): repeat the "make real revisions" request at the
+    # very end of every revision prompt, after the note or letter (swf.prompts END_REMINDER_*).
+    revision_reminder_at_end: bool = False
 
 
 _TOP_LEVEL_KEYS = {
@@ -183,7 +186,7 @@ _TOP_LEVEL_KEYS = {
     "mismatched_letters",
     "donor_seed",
 }
-_OPTIONAL_TOP_LEVEL_KEYS = {"editors_see_author_note", "donor_groups_path"}
+_OPTIONAL_TOP_LEVEL_KEYS = {"editors_see_author_note", "donor_groups_path", "revision_reminder_at_end"}
 _SAMPLING_KEYS = {
     "temperature",
     "top_p",
@@ -257,6 +260,7 @@ def load_config(path: Path) -> PipelineConfig:
         backend_factory=raw["backend"]["factory"],
         backend_args=dict(raw["backend"].get("args", {})),
         editors_see_author_note=bool(raw.get("editors_see_author_note", False)),
+        revision_reminder_at_end=bool(raw.get("revision_reminder_at_end", False)),
         donor_groups_path=Path(raw["donor_groups_path"]) if "donor_groups_path" in raw else None,
         editor=editor,
     )
@@ -804,7 +808,9 @@ def run_pipeline(
         n_draft_words = word_count(draft)
         checks = _revision_checks(draft)
         if story.key in notes:
-            prompt = self_revision_prompt(story.part_one, draft, notes[story.key], n_draft_words)
+            prompt = self_revision_prompt(
+                story.part_one, draft, notes[story.key], n_draft_words, reminder_at_end=config.revision_reminder_at_end
+            )
             request = _make_request(rid(story, STAGE_SELF_REVISION), prompt, sampling)
             jobs.append(Job(request, STAGE_SELF_REVISION, story.key, checks=checks))
         else:
@@ -822,7 +828,9 @@ def run_pipeline(
                     else:
                         skip(stage, story, f"no usable {lens.value} letter for {letter_story}")
                     continue
-                prompt = letter_revision_prompt(story.part_one, draft, letter, n_draft_words)
+                prompt = letter_revision_prompt(
+                    story.part_one, draft, letter, n_draft_words, reminder_at_end=config.revision_reminder_at_end
+                )
                 request = _make_request(rid(story, stage, donor), prompt, sampling)
                 jobs.append(Job(request, stage, story.key, donor_story_key=donor, lens=lens, checks=checks))
     run_stage("revisions", jobs, backend, store, summary, run=run_revise)
