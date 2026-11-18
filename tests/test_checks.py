@@ -141,3 +141,23 @@ def test_new_sampling_settings_pass_when_sent_and_fail_when_missing(tmp_path, ca
     result = check_store(config, records, CANARY_KEYS)
     assert len(result.hard) == 2
     assert "presence_penalty=None" in result.hard[0] and "extra_body=" in result.hard[1]
+
+
+def test_stray_extra_body_is_caught_when_config_sets_none(tmp_path, canary_stories):
+    config, records = run(tmp_path, canary_stories)
+    records[0]["result"]["extra"]["sent_params"]["extra_body"] = {"top_k": 20}  # config sets no extra_body
+    result = check_store(config, records, CANARY_KEYS)
+    assert len(result.hard) == 1 and "extra_body=" in result.hard[0]
+
+
+def test_letters_with_other_scripts_are_listed(tmp_path, canary_stories):
+    from swf.checks import foreign_chars
+
+    assert foreign_chars("«quoted» — “fine” … café") == 0
+    assert foreign_chars("plain 送料 text") == 2
+    config, records = run(tmp_path, canary_stories)
+    letter = next(r for r in records if r["stage"].startswith("E_"))
+    letter["result"]["text"] += " Pregnancy送料 Schoolindirizzo肠"
+    result = check_store(config, records, CANARY_KEYS)
+    report = "\n".join(result.lines)
+    assert "non-Latin scripts (CJK, Cyrillic, Arabic, ...): 1" in report and letter["request_id"] in report

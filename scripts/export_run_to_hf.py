@@ -114,6 +114,9 @@ def main() -> int:
     parser.add_argument(
         "--server-args-file", type=Path, help="vLLM server command log (logs/*.args), stored in the metadata"
     )
+    parser.add_argument(
+        "--description-note", default="", help="appended to the dataset description (e.g. reused rows, trial settings)"
+    )
     args = parser.parse_args()
     if not args.dataset.startswith(EXPERIMENT):
         raise SystemExit(f"dataset name must start with {EXPERIMENT!r}")
@@ -136,7 +139,7 @@ def main() -> int:
         "model": rows[0]["model"],
         "description": "Story-writing feedback: draft, author's note, four editor letters and revisions "
         "(self, matched letter, mismatched letter) for Tell Me A Story continuations. Full prompts and "
-        "full responses.",
+        "full responses." + (f" {args.description_note}" if args.description_note else ""),
         "experiment_name": EXPERIMENT,
         "job_id": args.job_id,
         "cluster": args.cluster,

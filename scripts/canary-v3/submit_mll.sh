@@ -37,6 +37,10 @@ for cfg in ${JOB_ARGS}; do
   done < <(awk -F'"' '/^model = /{m=$2} /^revision = /{print m, $2}' "$cfg")
 done
 
+# Refuse a second job on the same store while one is pending or running (two writers would
+# corrupt it, or the upload below would overwrite letters the first job wrote).
+ACTIVE=$(raca ssh mll "squeue -u jdr -h -n swf-canary3-$NAME -o %i")
+[[ -z $ACTIVE ]] || { echo "FATAL: swf-canary3-$NAME is already queued or running (job $ACTIVE)" >&2; exit 1; }
 scripts/sync_to_mll.sh
 raca ssh mll "mkdir -p $REMOTE/outputs/canary-v3"
 # Gemma: reuse its canary-v2 drafts, notes and R1 (Gemma's settings are unchanged in v3).
@@ -49,9 +53,15 @@ UPLOAD_STORES=""
 [[ $1 == gemma ]] && UPLOAD_STORES="gemma-4-31b"
 if [[ -n $UPLOAD_STORES ]]; then
   for m in $UPLOAD_STORES; do
-    [[ -s outputs/canary-v3/$m.jsonl ]] || { echo "FATAL: run scripts/canary-v3/run_api.sh ${m%%-*} draft first" >&2; exit 1; }
+    [[ -s outputs/canary-v3/$m.jsonl ]] || { echo "FATAL: no local outputs/canary-v3/$m.jsonl (API authors: run scripts/canary-v3/run_api.sh <gpt|opus> draft first)" >&2; exit 1; }
     # Keep letters an earlier edit job already wrote on mll: fetch first (keeps the longer copy).
-    if raca ssh mll "test -s $REMOTE/outputs/canary-v3/$m.jsonl"; then scripts/canary-v3/fetch_store.sh "outputs/canary-v3/$m.jsonl"; fi
+    # An ssh failure must stop the script, not look like "no store on mll".
+    ON_MLL=$(raca ssh mll "if test -s $REMOTE/outputs/canary-v3/$m.jsonl; then echo yes; else echo no; fi")
+    case "$ON_MLL" in
+      yes) scripts/canary-v3/fetch_store.sh "outputs/canary-v3/$m.jsonl" ;;
+      no) ;;
+      *) echo "FATAL: could not tell whether $m's store exists on mll (got: $ON_MLL)" >&2; exit 1 ;;
+    esac
     raca upload mll "outputs/canary-v3/$m.jsonl" "$REMOTE/outputs/canary-v3/$m.jsonl"
     [[ $(md5sum < "outputs/canary-v3/$m.jsonl") == $(raca ssh mll "md5sum < $REMOTE/outputs/canary-v3/$m.jsonl") ]] \
       || { echo "FATAL: $m store differs on mll after upload" >&2; exit 1; }

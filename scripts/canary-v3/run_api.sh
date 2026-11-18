@@ -36,6 +36,12 @@ case "${2:-}" in
     grep -E "^(vllm_env=|editor model=|author model=|max_model_len=|(editor|author) server command:)" \
       "logs/vllm_mll_pair_$JOB.log" > "$ARGS_FILE"
     grep -q -- "--generation-config vllm" "$ARGS_FILE" || { echo "FATAL: editor server did not run with --generation-config vllm" >&2; exit 1; }
+    # vLLM logs (and otherwise ignores) request fields it does not know; that would silently drop a setting.
+    raca download mll "/datastor2/jdr/Projects/story-writing-feedback/logs/vllm_mll_pair_${JOB}_editor.log" "logs/vllm_mll_pair_${JOB}_editor.log"
+    if grep -q "were present in the request but ignored" "logs/vllm_mll_pair_${JOB}_editor.log"; then
+      grep -m3 "were present in the request but ignored" "logs/vllm_mll_pair_${JOB}_editor.log" >&2
+      echo "FATAL: the editor server ignored request fields" >&2; exit 1
+    fi
     set +e
     .venv/bin/python -m swf.pipeline --config "$CONFIG" --story-keys "$STORIES" --phases revise 2>&1 \
       | tee "logs/canary3_revise_$NAME.log"
@@ -51,7 +57,8 @@ case "${2:-}" in
     /home/jdr/raca/.tools-venv/bin/python scripts/export_run_to_hf.py --store "$STORE" \
       --dataset "story-writing-feedback-canary-v3-$NAME" --config-file "$CONFIG" \
       --job-id "spark+mll:$JOB" --cluster "spark (author) + mll (editor)" --status partial --canary \
-      --server-args-file "$ARGS_FILE" "${EXTRAS[@]}"
+      --server-args-file "$ARGS_FILE" "${EXTRAS[@]}" \
+      --description-note "Canary v3: letters by Qwen3.8-27B at Qwen's recommended thinking-off settings (0.7 / 0.8 / top-k 20 / presence penalty 1.5). Rows P0 and P1 come from canary v1 (Spark) via canary v2, and R1 from canary v2; all letters and letter-based revisions are new."
     UPLOAD_STATUS=$?
     set -e
     echo "pipeline exit $PIPELINE_STATUS, check exit $CHECK_STATUS, measures exit $MEASURE_STATUS, upload exit $UPLOAD_STATUS"

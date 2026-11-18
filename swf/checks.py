@@ -66,6 +66,17 @@ FUNCTION_WORDS = frozenset(
 FUNCTION_WORD_WINDOW = 200
 FUNCTION_WORD_STEP = 50
 DEGENERATE_FUNCTION_WORD_SHARE = 0.15
+LATIN_END = 0x024F  # Basic Latin through Latin Extended-B
+GENERAL_PUNCTUATION = range(0x2000, 0x2070)  # curly quotes, dashes, ellipsis: normal English prose
+MIN_FOREIGN_CHARS = 2
+
+
+def foreign_chars(text: str) -> int:
+    """Characters outside the Latin scripts and general punctuation (CJK, Cyrillic, Arabic, Thai, ...).
+    Guillemets (used for quotations in letters) are Latin-1 and do not count."""
+    return sum(ord(c) > LATIN_END and ord(c) not in GENERAL_PUNCTUATION for c in text)
+
+
 DRAFT_LENGTH_FLAG = 3.0  # drafts longer than this times the target are flagged for reading
 
 
@@ -141,9 +152,8 @@ def expected_settings(config: PipelineConfig, request_id: str, role: str = ROLE_
         expected["reasoning_effort"] = args["reasoning_effort"]
     if "effort" in args:
         expected["output_config"] = {"effort": args["effort"]}
-    extra_body = vllm_extra_body(args.get("extra_body"), s)  # top_k / min_p / repetition_penalty go here
-    if extra_body is not None:
-        expected["extra_body"] = extra_body
+    # top_k / min_p / repetition_penalty go here; None = nothing may be sent in the body.
+    expected["extra_body"] = vllm_extra_body(args.get("extra_body"), s)
     spec = MODEL_SPECS.get(model)  # None only for the test FakeBackend's model
     if spec is not None and spec.max_output_tokens is not None:  # API models: the full output limit must be sent
         expected["max_tokens" if spec.backend == "anthropic" else "max_completion_tokens"] = spec.max_output_tokens
@@ -379,6 +389,13 @@ def check_store(
             degenerate.append(r["request_id"])
             hard.append(f"{r['request_id']}: degenerate text (lowest function-word share {share:.2f})")
     lines += ["", f"## Degenerate (word-salad) texts: {len(degenerate)}"]
+
+    # 9a. Characters from non-Latin scripts in any text, letters included (soft). Qwen warns its
+    # presence penalty can cause language mixing; the letters are written with it (2026-11-18).
+    mixed = [(r["request_id"], foreign_chars(r["result"]["text"])) for r in records if r["status"] == STATUS_OK]
+    mixed = [(rid, n) for rid, n in mixed if n >= MIN_FOREIGN_CHARS]
+    lines += ["", f"## Texts with characters from non-Latin scripts (CJK, Cyrillic, Arabic, ...): {len(mixed)}"]
+    lines += [f"- {rid}: {n} such characters" for rid, n in mixed]
 
     # 9b. Other degeneration signs (soft) on drafts and revisions.
     lines += ["", "## Texts flagged for reading (repetition or non-ASCII)"]

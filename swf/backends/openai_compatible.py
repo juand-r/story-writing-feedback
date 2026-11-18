@@ -174,9 +174,11 @@ class OpenAICompatibleBackend:
             kwargs["top_p"] = req.top_p
         if req.presence_penalty is not None:
             kwargs["presence_penalty"] = req.presence_penalty
-        vllm_only = [name for name in VLLM_BODY_PARAMS if getattr(req, name) is not None]
+        # Only open models (vLLM) use these here; refuse them for the OpenAI API so a config
+        # mistake cannot change GPT-5.5's settings (its design is: API defaults).
+        vllm_only = [name for name in (*VLLM_BODY_PARAMS, "presence_penalty") if getattr(req, name) is not None]
         if vllm_only and self.base_url is None:
-            raise ValueError(f"{req.request_id}: {vllm_only} exist only on vLLM servers, not the OpenAI API")
+            raise ValueError(f"{req.request_id}: {vllm_only} are for vLLM servers only, not the OpenAI API")
         if req.seed is not None:
             kwargs["seed"] = req.seed
         if req.max_tokens is not None:

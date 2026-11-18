@@ -304,5 +304,6 @@ def test_top_k_in_both_extra_body_and_request_is_refused() -> None:
 def test_vllm_only_parameters_refused_for_openai_api(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
     b = OpenAICompatibleBackend(model="gpt-5.5", max_output_tokens=128_000)
-    with pytest.raises(ValueError, match="only on vLLM"):
-        b.build_kwargs(req(top_k=20))
+    for bad in ({"top_k": 20}, {"presence_penalty": 1.5}):
+        with pytest.raises(ValueError, match="vLLM servers only"):
+            b.build_kwargs(req(**bad))

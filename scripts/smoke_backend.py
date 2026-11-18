@@ -64,6 +64,10 @@ def main() -> int:
         top_p=sampling.top_p,
         seed=sampling.seed,
         max_tokens=sampling.max_tokens,
+        top_k=sampling.top_k,
+        min_p=sampling.min_p,
+        presence_penalty=sampling.presence_penalty,
+        repetition_penalty=sampling.repetition_penalty,
     )
     [result] = build(config).generate([request])
 

@@ -21,15 +21,10 @@ from pathlib import Path
 
 from transformers import AutoTokenizer
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from swf.checks import MIN_FOREIGN_CHARS, foreign_chars  # noqa: E402
+
 UNLIKELY_P = 1e-4
-LATIN_END = 0x024F  # Basic Latin through Latin Extended-B
-GENERAL_PUNCTUATION = range(0x2000, 0x2070)  # curly quotes, dashes, ellipsis: normal English prose
-MIN_FOREIGN_CHARS = 2
-
-
-def foreign_chars(text: str) -> int:
-    """Characters outside the Latin scripts and general punctuation (CJK, Cyrillic, Arabic, Thai, ...)."""
-    return sum(ord(c) > LATIN_END and ord(c) not in GENERAL_PUNCTUATION for c in text)
 
 
 def is_garbage(text: str, first_rank: int | None) -> bool:
