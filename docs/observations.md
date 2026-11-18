@@ -42,7 +42,9 @@ anticipated this (item 14).
 **Change with settings (Qwen).** At 1.2 / 0.95 (canary v2), Qwen's self-revisions did change the
 draft (similarity 0.68–0.98). At its recommended settings (0.7 / 0.8 / top-k 20 / presence
 penalty 1.5) they do not. The presence penalty does not discourage copying, because vLLM applies
-it only to tokens already in the answer, not to tokens in the prompt.
+it only to tokens already in the answer, not to tokens in the prompt (vLLM 0.19.1,
+`vllm/model_executor/layers/utils.py`, `apply_penalties`: `logits -= presence_penalties * output_mask`;
+the prompt only enters the repetition penalty, which is 1.0 here, i.e. off).
 
 **Consequences for the analysis.**
 1. **Measuring the mismatched control.** For Qwen and Gemma, a mismatched letter mostly produces
