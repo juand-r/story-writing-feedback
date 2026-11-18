@@ -105,3 +105,16 @@ def test_single_unchanged_revision_is_soft_but_all_unchanged_is_hard(tmp_path, c
         if r["story_key"] == "test/example_030" and r["stage"].startswith("R"):
             r["result"]["text"] = drafts["test/example_030"]
     assert any("every revision is unchanged" in h for h in check_store(config, records, CANARY_KEYS).hard)
+
+
+def test_word_salad_is_a_hard_failure(tmp_path, canary_stories):
+    from swf.checks import min_function_word_share
+
+    prose = "She walked to the door and looked out at the rain, and then she sat down again. " * 30
+    salad = "Belgium imminent escalating cocktail Mist imaginable intoxic redirected tones vocabulary " * 40
+    assert min_function_word_share(prose) > 0.3
+    assert min_function_word_share(prose + salad) < 0.05
+    config, records = run(tmp_path, canary_stories)
+    records[0]["result"]["text"] += " " + salad
+    hard = check_store(config, records, CANARY_KEYS).hard
+    assert len(hard) == 1 and "degenerate text" in hard[0]

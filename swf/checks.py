@@ -53,6 +53,19 @@ TYPOGRAPHIC = "‘’“”—–…«»"
 AIMS_LABELS = ("CONCUR", "NOT YET", "EXTEND", "DIVERGE")
 MAX_LETTER_PARSE_FAILURE_SHARE = 0.10  # red-team brief: at least 90% of letters parse
 PREFIX_PROBE_CHARS = 200  # a text whose first 200 characters occur in Part One repeats Part One
+# Degeneration ("word salad"): English prose is ~25-50% short function words in any 200-word
+# stretch; random-word output has almost none. Calibrated on canary v1 (2026-11-17): GPT-5.5
+# and Opus 5.5 texts never fell below 0.27 (letters lowest, because of headings and quotations);
+# Llama-3.1-8B at temperature 1.2 fell to 0.00. Repetition checks do not catch this.
+FUNCTION_WORDS = frozenset(
+    "the a an of and to in that it is was he she they i you we his her their its on for with as at by "
+    "from but not or be have had has this which who what when there were are been would could will "
+    "said all one so if into out up then than them him me my your our no just about over only".split()
+)
+FUNCTION_WORD_WINDOW = 200
+FUNCTION_WORD_STEP = 50
+DEGENERATE_FUNCTION_WORD_SHARE = 0.15
+DRAFT_LENGTH_FLAG = 3.0  # drafts longer than this times the target are flagged for reading
 
 
 @dataclass
@@ -81,6 +94,17 @@ def repeat_share(text: str, n: int = REPEAT_NGRAM) -> float:
         return 0.0
     counts = Counter(grams)
     return sum(c for c in counts.values() if c > 1) / len(grams)
+
+
+def min_function_word_share(text: str) -> float:
+    """Lowest share of function words over sliding 200-word windows (whole text if shorter)."""
+    words = re.findall(r"[a-z']+", text.lower())
+    if len(words) <= FUNCTION_WORD_WINDOW:
+        return sum(w in FUNCTION_WORDS for w in words) / max(len(words), 1)
+    return min(
+        sum(w in FUNCTION_WORDS for w in words[i : i + FUNCTION_WORD_WINDOW]) / FUNCTION_WORD_WINDOW
+        for i in range(0, len(words) - FUNCTION_WORD_WINDOW + 1, FUNCTION_WORD_STEP)
+    )
 
 
 def non_ascii_share(text: str) -> float:
@@ -265,9 +289,11 @@ def check_store(
         target = int(re.search(r"approximately (\d+) words", user).group(1))
         part_one = _part_one_from_prompt(user, "STORY SO FAR:\n", None)
         text = r["result"]["text"]
+        ratio = len(text.split()) / target
         lines.append(
-            f"- {r['story_key']}: {len(text.split())}/{target} words; "
+            f"- {r['story_key']}: {len(text.split())}/{target} words ({ratio:.2f}x); "
             f"repeats Part One: {text.strip()[:PREFIX_PROBE_CHARS] in part_one}"
+            + (" — FAR OVER TARGET, read it" if ratio > DRAFT_LENGTH_FLAG else "")
         )
 
     # 6. Revisions: similarity to the draft; identical conditions; repeating Part One.
@@ -340,7 +366,18 @@ def check_store(
                     labels[label] += len(re.findall(rf"\b{label}\b", r["checks"]["letter"]))
             lines.append(f"  aims labels: {dict(labels)}")
 
-    # 9. Degeneration signs (soft) on drafts and revisions.
+    # 9a. Degeneration (hard): any text (draft, note, letter, revision) that turns into word salad.
+    degenerate = []
+    for r in records:
+        if r["status"] != STATUS_OK and not (r["failure_reason"] or "").startswith(LETTER_PARSE_FAILURE):
+            continue
+        share = min_function_word_share(r["result"]["text"])
+        if share < DEGENERATE_FUNCTION_WORD_SHARE:
+            degenerate.append(r["request_id"])
+            hard.append(f"{r['request_id']}: degenerate text (lowest function-word share {share:.2f})")
+    lines += ["", f"## Degenerate (word-salad) texts: {len(degenerate)}"]
+
+    # 9b. Other degeneration signs (soft) on drafts and revisions.
     lines += ["", "## Texts flagged for reading (repetition or non-ASCII)"]
     flagged = 0
     for r in records:
