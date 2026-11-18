@@ -343,3 +343,6 @@ Both decisions (Qwen at its recommended settings, Llama at 0.6 / 0.9) rest on th
 - **Copying with a mismatched letter:** Qwen 20/20 R2x–R5x at similarity >= 0.983 (13 identical);
   Gemma 17/20 at >= 0.95 (5 identical). Qwen's R1: 5/5 >= 0.976.
 - Settings, letter routing, donors, quotations and truncation all passed (validator report).
+Note: the copying finding is written up in full, with definitions, in `docs/observations.md`
+(2026-11-18). "Identical" counts for Gemma depend on the definition: 3/20 mismatched revisions are
+identical text, 5/20 the same words ignoring spacing, 7/20 similarity >= 0.999.

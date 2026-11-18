@@ -1,0 +1,62 @@
+# Observations register
+
+Findings about model behaviour that matter for the analysis, with the evidence and what would
+settle open questions. Append new entries with a date; do not rewrite old ones.
+
+## 2026-11-18 — Some authors return the draft unchanged (canary v3)
+
+**What happens.** Asked to revise, Qwen3.8-27B and Gemma-4-31B often hand back their draft
+unchanged or nearly unchanged when the editor's letter is about a *different* story (the
+mismatched control, R2x–R5x). Qwen does the same when there is no letter at all (self-revision,
+R1). With the letter about their own story (R2–R5) every author makes real changes.
+
+**Evidence** (canary v3, 5 test stories; Qwen and Llama at their adopted settings, Gemma at
+1.2 / 0.95, GPT-5.5 and Opus 5.5 at API defaults). "Similarity" is the word-level similarity
+between revision and draft (`swf.checks.similarity`, difflib ratio over words; 1.0 = same words in
+the same order). Numbers recomputed from `outputs/canary-v3/*.jsonl`:
+
+| Author | R1 (no letter): >= 0.95 / median | R2–R5 (letter about this story): >= 0.95 / median | R2x–R5x (letter about another story): >= 0.95 / median |
+|---|---|---|---|
+| Qwen3.8-27B | 5/5 / 0.99 | 0/20 / 0.84 | **20/20** / 1.00 |
+| Gemma-4-31B | 1/5 / 0.93 | 0/20 / 0.69 | **17/20** / 0.98 |
+| Opus 5.5 | 0/5 / 0.59 | 0/20 / 0.62 | 2/20 / 0.84 |
+| Llama-3.1-8B | 0/5 / 0.70 | 0/20 / 0.61 | 0/20 / 0.77 |
+| GPT-5.5 | 0/5 / 0.44 | 0/20 / 0.62 | 0/20 / 0.60 |
+
+Exact copies of the draft:
+- **Qwen:** 13 of 20 mismatched revisions and 1 of 5 self-revisions. "Exact" here means identical text, which is also identical words and similarity 0.999 or more.
+- **Gemma:** the count depends on the definition. 3 of 20 mismatched revisions are identical text; 5 are the same words when spacing is ignored; 7 have similarity 0.999 or more. None of its self-revisions is a copy.
+
+Examples:
+- **Qwen, story 020:** the self-revision and the mismatched revision R2x are both character-for-character copies of the draft.
+- **Qwen, story 004, R4x:** five small edits, such as "precision of a conservatory student," becoming "precision,".
+- **Gemma, story 020, R2x:** seven small edits, such as "looking for" becoming "chasing".
+- **Gemma, story 010, R4x:** the exception, a real rewrite (1,306 words became 1,557).
+
+**Why it is allowed.** The letter-revision prompt (P4) says "act on the suggestions you find
+persuasive, and set aside any you do not". A letter quoting passages that are not in the story can
+reasonably be set aside entirely. The self-revision prompt (P3) asks the author to "revise Part Two
+in whatever ways you judge will improve it", which permits very small changes. The red-team brief
+anticipated this (item 14).
+
+**Change with settings (Qwen).** At 1.2 / 0.95 (canary v2), Qwen's self-revisions did change the
+draft (similarity 0.68–0.98). At its recommended settings (0.7 / 0.8 / top-k 20 / presence
+penalty 1.5) they do not. The presence penalty does not discourage copying, because vLLM applies
+it only to tokens already in the answer, not to tokens in the prompt.
+
+**Consequences for the analysis.**
+1. **Measuring the mismatched control.** For Qwen and Gemma, a mismatched letter mostly produces
+   "no revision". That fits the question "does the letter's content matter?": these authors notice
+   the letter does not fit their story. But a flattening score computed on an unchanged draft
+   measures the draft, not a revision. Report the share of near-copies per author and condition next
+   to every flattening comparison. Consider comparing conditions only on revisions that changed.
+2. **Self-revision as the baseline.** For Qwen at its adopted settings, R1 is effectively "no
+   revision". Comparing matched letters with R1 then measures "letter vs. nothing" for Qwen, but
+   "letter vs. a real self-revision" for the other authors. Keep this asymmetry in mind when pooling.
+3. **Do not change the prompts mid-experiment to force changes.** P3 and P4 are verbatim from the
+   design (`initial-brainstorm.txt`). Any change would be a design decision for JD.
+
+**Open (what would settle it).** Five stories is a small sample. The full run (or a larger canary)
+will show the rates per author with confidence intervals. One more question: is Qwen's copying a
+result of its settings? That could be tested by re-running Qwen's R1 and R2x–R5x prompts at 1.2
+on the same stories. It is not run; that is JD's call.
