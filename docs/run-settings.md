@@ -207,3 +207,22 @@ comparison, `summary.md`). Garbage from the first word on a clean prompt: 1 of 4
    tokens; word salad and length against the target are compared. `qwen_diag_job.sh llama`.
    A full-pipeline Llama trial at 0.6 / 0.9 (notes, revisions with Qwen letters) follows with the
    next canary.
+
+## 2026-11-18 — Qwen's recommended settings implemented (JD: "put Qwen's new settings into the pipeline")
+
+- **Code.** `ChatRequest` and `SamplingConfig` gained `top_k`, `min_p`, `presence_penalty` and
+  `repetition_penalty` (unset = not sent). The vLLM backend sends `presence_penalty` as a normal
+  parameter and `top_k`, `min_p`, `repetition_penalty` in the request body together with the
+  configured `extra_body` (setting one in both places is refused). The OpenAI-API and Anthropic
+  backends refuse them. Records written before the change still match requests that leave the new
+  fields unset, so stored drafts can be reused.
+- **Checker.** `check_store` now verifies `presence_penalty` and the merged request body (which holds
+  `top_k`, `min_p`, `repetition_penalty`) for every record, per role.
+- **Configs: `configs/canary-v3/`.** Every `[editor.sampling]` is Qwen's thinking-off
+  recommendation (0.7 / 0.8 / top-k 20 / min-p 0 / presence penalty 1.5 / repetition penalty 1.0);
+  so is Qwen's own `[sampling]` as author. Gemma stays at 1.2 / 0.95; GPT-5.5 and Opus 5.5 at API
+  defaults. **Llama is a trial at Meta's 0.6 / 0.9, not an adopted setting** (JD asked to experiment).
+- **Canary v3** (`scripts/canary-v3/`, copies of the v2 scripts with paths changed so the held v2
+  Llama job's scripts stay untouched): same 5 stories. GPT-5.5, Opus 5.5 and Gemma reuse their
+  canary-v2 drafts, notes and self-revisions R1 (identical requests: the editor is not involved);
+  all letters, all letter-based revisions, and everything Qwen and Llama write are new.
