@@ -184,3 +184,9 @@ Consequences:
 - Unexplained: two letters began with garbage from the very first token (canary v2: craft letter
   for GPT's story 030; diagnosis: one re-run of the creativity letter for Gemma's story 030, at
   1.2, 8 at once). Not seen at either recommended setting (0 of 320 answers). See the follow-up below if run.
+
+**Final diagnosis numbers (all jobs done 2026-11-18).** One request at a time: 5/65 word salad on
+clean prompts (the other rows above are final). Dataset with every re-run answer:
+`latkes/story-writing-feedback-diag-qwen-degeneration` (880 rows; extras: scoring, environment
+comparison, `summary.md`). Garbage from the first word on a clean prompt: 1 of 655 re-runs at 1.2
+(the creativity letter for Gemma's story 030, 8 at once), 0 of 260 at the recommended settings.
