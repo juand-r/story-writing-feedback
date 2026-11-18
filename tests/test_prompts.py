@@ -170,3 +170,17 @@ def test_revision_prompts():
     assert "approximately 512 words" in letter_revision.user
     assert letter_revision.user.endswith("EDITOR'S LETTER:\nL")
     assert "PART ONE (fixed):\nP\n\nPART TWO (your draft):\nD" in letter_revision.user
+
+
+def test_draft_length_sentence_is_optional_and_only_adds_one_sentence():
+    from swf.prompts import DRAFT_LENGTH_SENTENCE, continuation_prompt
+
+    plain = continuation_prompt("PART ONE TEXT", 560)
+    with_sentence = continuation_prompt("PART ONE TEXT", 560, length_sentence=True)
+    sentence = DRAFT_LENGTH_SENTENCE.format(n_words=560)
+    assert sentence not in plain.user and sentence in with_sentence.user
+    assert with_sentence.user.replace(" " + sentence, "") == plain.user  # nothing else changes
+    assert with_sentence.user.index(sentence) < with_sentence.user.index("STORY SO FAR:")
+    assert with_sentence.system == plain.system
+    brainstorm = (Path(__file__).resolve().parent.parent / "initial-brainstorm.txt").read_text()
+    assert "words (no more than 10% longer or shorter)." in brainstorm  # wording taken from P3/P4

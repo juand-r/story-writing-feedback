@@ -59,3 +59,14 @@ A40, Qwen 2, Gemma 4. Scripts: `scripts/canary/submit_mll.sh`, `mll_job.sh`, `ha
 Qwen's weights are downloaded to mll with `scripts/download_model_mll.sbatch` at the pinned
 revision. Note: the Spark container has a different vLLM (0.17.1); if the full run uses both
 machines for the same model, results would mix two vLLM versions.
+
+## 2026-11-17 — GPT-5.5 draft length: accepted, corrected in analysis (JD)
+
+In the canary, GPT-5.5 wrote drafts 1.53–2.26x the requested length (five stories; Opus 5.5:
+1.02–1.07x). Tried on test/example_004 (target 560 words), one sample each: a sentence adapted
+from P3/P4 ("approximately N words (no more than 10% longer or shorter)") gave 1,003 words; an
+explicit range with a hard maximum gave 979; reasoning effort "none" gave 1,255 (1,030 with the
+sentence); "high" gave 959 (987 with the sentence). No prompt or effort setting brought it near
+the target. **Decision (JD): keep GPT's prompt identical to the other models' and correct for
+length in the analysis** (Li et al., Appendix G; `swf/metrics/length.py`). The trial code was
+removed; GPT keeps reasoning effort "medium".
