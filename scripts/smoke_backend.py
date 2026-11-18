@@ -38,7 +38,7 @@ def main() -> int:
     if args.base_url:
         config = dataclasses.replace(config, backend_args={**config.backend_args, "base_url": args.base_url})
     story = next(s for s in load_tmas() if s.key == SMOKE_STORY)
-    prompt = continuation_prompt(story.part_one, word_count(story.human_part_two), config.draft_length_sentence)
+    prompt = continuation_prompt(story.part_one, word_count(story.human_part_two))
     request = ChatRequest(
         request_id=f"{SMOKE_STORY}|{config.model}|SMOKE",
         system=prompt.system,

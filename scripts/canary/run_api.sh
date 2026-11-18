@@ -1,20 +1,19 @@
 #!/bin/bash
 # Canary for one API model: one smoke request, the pipeline on the canary stories, then the check.
 #
-# Usage (project root on Spark): scripts/canary/run_api.sh gpt|gpt-length|opus
+# Usage (project root on Spark): scripts/canary/run_api.sh gpt|opus
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 STORIES=$(cat configs/canary/stories.txt)
 case "${1:-}" in
   gpt)  CONFIG=configs/canary/gpt-5.5.toml ;;
-  gpt-length) CONFIG=configs/canary/gpt-5.5-length.toml ;;  # P0 length sentence (JD 2026-11-17)
   opus) CONFIG=configs/canary/opus-5.5.toml ;;
-  *) echo "usage: $0 gpt|gpt-length|opus" >&2; exit 2 ;;
+  *) echo "usage: $0 gpt|opus" >&2; exit 2 ;;
 esac
 NAME=$(basename "$CONFIG" .toml)
 mkdir -p logs outputs/canary-v1
 case "$1" in  # the keys come from the shell environment (set in ~/.bashrc)
-  gpt|gpt-length) : "${OPENAI_API_KEY:?OPENAI_API_KEY is not set}" ;;
+  gpt)  : "${OPENAI_API_KEY:?OPENAI_API_KEY is not set}" ;;
   opus) : "${ANTHROPIC_API_KEY:?ANTHROPIC_API_KEY is not set}"; : "${OPENAI_API_KEY:?OPENAI_API_KEY is not set (thematic-motion embeddings)}" ;;
 esac
 

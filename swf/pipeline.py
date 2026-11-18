@@ -141,8 +141,6 @@ class PipelineConfig:
     # CSV (story_key, prompt_group): a story never gets mismatched letters from its own
     # group. None = only the story itself is excluded. See swf/donors.py.
     donor_groups_path: Path | None = None
-    # Add DRAFT_LENGTH_SENTENCE to P0 (JD 2026-11-17: GPT-5.5 only; see swf/prompts.py).
-    draft_length_sentence: bool = False
 
 
 _TOP_LEVEL_KEYS = {
@@ -153,7 +151,7 @@ _TOP_LEVEL_KEYS = {
     "mismatched_letters",
     "donor_seed",
 }
-_OPTIONAL_TOP_LEVEL_KEYS = {"editors_see_author_note", "donor_groups_path", "draft_length_sentence"}
+_OPTIONAL_TOP_LEVEL_KEYS = {"editors_see_author_note", "donor_groups_path"}
 _SAMPLING_KEYS = {"temperature", "top_p", "seed", "max_tokens"}
 _BACKEND_KEYS = {"factory", "args"}
 
@@ -205,7 +203,6 @@ def load_config(path: Path) -> PipelineConfig:
         backend_args=dict(raw["backend"].get("args", {})),
         editors_see_author_note=bool(raw.get("editors_see_author_note", False)),
         donor_groups_path=Path(raw["donor_groups_path"]) if "donor_groups_path" in raw else None,
-        draft_length_sentence=bool(raw.get("draft_length_sentence", False)),
     )
 
 
@@ -500,7 +497,7 @@ def run_pipeline(
         Job(
             _make_request(
                 rid(story, STAGE_CONTINUATION),
-                continuation_prompt(story.part_one, word_count(story.human_part_two), config.draft_length_sentence),
+                continuation_prompt(story.part_one, word_count(story.human_part_two)),
                 sampling,
             ),
             STAGE_CONTINUATION,
