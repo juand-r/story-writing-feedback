@@ -131,3 +131,8 @@ prompts tokenize identically; 12 of 19 stored answers (the ones containing word 
 TMAS contains no combining marks, and in the canary-v2 stores they occur only in prompts that
 already contain earlier word salad. So the transformers version cannot have started the word salad.
 (Which split matches Qwen's training is not established; 5.5.4 follows the shipped file.)
+Follow-up the same day (Spark, `scripts/diag/tokenizer_*.py`): the newest release, transformers
+5.23.0 (with huggingface_hub 2.4.0, tokenizers 0.23.3), has a dedicated `Qwen3_5Tokenizer` that
+uses the shipped file's rule, so it tokenizes all 19 prompts AND all 19 answers exactly like
+5.5.4. Only 5.8.0 differs (it applies the older Qwen2 rule). The 5.8.0 environment already has
+huggingface_hub 1.33.0, the newest that transformers 5.8.0 accepts (it requires < 2.0).
