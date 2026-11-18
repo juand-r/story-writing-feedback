@@ -69,7 +69,7 @@ The same model writes the draft, plays all four editors, and revises.
 | Hemmingway-1 (Altworld; fine-tune of Qwen3.8-27B; 26.9B parameters, 54.7 GB) | open | 1,907 | **On hold** (JD 2026-11-17): not downloaded; added after the other models have run |
 | Qwen3.8-27B | open | 1,671 | Spark (downloading, revision `37561816`) |
 | Gemma-4-31B-it | open | 1,369 | mll (already downloaded) |
-| Llama-3.1-8B-Instruct | open | 711 | Spark and mll (already downloaded) |
+| Llama-3.1-8B-Instruct | open | 711 | Spark (already downloaded) |
 
 Elo is EQ-Bench's head-to-head creative-writing rating (range 200–2,177 across
 146 models on 2026-11-17); higher is better. The spread lets us ask whether
