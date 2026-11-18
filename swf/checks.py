@@ -456,6 +456,12 @@ def check_store(
     lines += ["", f"## Drafts and revisions that open with a remark or label: {len(preambles)}"]
     lines += [f"- {rid}: {line[:100]!r}" for rid, line in preambles]
 
+    # 9d. Revisions where the author declined to revise (soft; allowed by the letter-revision prompt
+    # since 2026-11-18: "If you *really* think your draft needs no revisions, please say so briefly").
+    declined = [r for r in records if r["status"] == STATUS_OK and r["checks"].get("declined")]
+    lines += ["", f"## Revisions the author declined to write (a short note instead): {len(declined)}"]
+    lines += [f"- {r['request_id']}: {r['result']['text'].strip()[:200]!r}" for r in declined]
+
     # 9b. Other degeneration signs (soft) on drafts and revisions.
     lines += ["", "## Texts flagged for reading (repetition or non-ASCII)"]
     flagged = 0

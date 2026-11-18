@@ -66,6 +66,8 @@ def main() -> int:
     # (story, condition) -> text. Conditions: human, the draft stage, and each revision stage.
     texts: dict[tuple[str, str], str] = {(k, HUMAN): stories[k].human_part_two for k in keys}
     for r in ok:
+        if r["checks"].get("declined"):
+            continue  # an author's note declining to revise (2026-11-18), not story text
         if r["stage"] == STAGE_CONTINUATION or r["stage"].startswith("R"):
             texts[(r["story_key"], r["stage"])] = r["result"]["text"]
     sents = {key: sentences_of(text) for key, text in texts.items()}

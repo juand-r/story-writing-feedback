@@ -346,3 +346,27 @@ Both decisions (Qwen at its recommended settings, Llama at 0.6 / 0.9) rest on th
 Note: the copying finding is written up in full, with definitions, in `docs/observations.md`
 (2026-11-18). "Identical" counts for Gemma depend on the definition: 3/20 mismatched revisions are
 identical text, 5/20 the same words ignoring spacing, 7/20 similarity >= 0.999.
+
+## Decision 2026-11-18 — revision prompts: "make real revisions" (JD)
+
+Reason: Qwen and Gemma returned the draft unchanged with a mismatched letter, and Qwen also in its
+self-revision (`docs/observations.md`). JD's decision:
+- **Self-revision (R1, P3):** add "Make real revisions; do not return the draft unchanged."
+- **Letter revision (R2–R5 and R2x–R5x, P4, one shared text):** keep "act on the suggestions you find
+  persuasive, and set aside any you do not", and add "Make real revisions; do not return the draft
+  unchanged. If you *really* think your draft needs no revisions, please say so briefly and why,
+  rather than writing the draft." (JD's wording; final period added.)
+- Changing the prompt only for the mismatched letter was rejected: the two letter conditions must
+  differ only in the letter.
+
+Implementation (`swf/prompts.py`): the verbatim brainstorm texts P3 and P4 are unchanged; the pipeline
+sends `P3_SELF_REVISION_SENT` and `P4_EDITOR_LETTER_REVISION_SENT`, which insert the sentences right
+after "Write only the revised Part Two, as it would appear on the page." A revision answer shorter
+than 30% of the draft is marked `checks.declined` (`swf.parse.is_declined_revision`): the checker
+lists it, and `scripts/measure_run.py` leaves it out of the flattening measures.
+
+Consequence: revisions written before this change (canary v1–v3) used the old prompts. The next
+test run (canary v4) reuses drafts, notes and letters from canary v3 and writes every revision again.
+Also fixed today after the red-team review: 50-word salad windows now move one word at a time with
+a 0.09 cutoff (Qwen at 1.2, 8 at once: 15/130, not 16/130; all other rows of the correction table
+unchanged).

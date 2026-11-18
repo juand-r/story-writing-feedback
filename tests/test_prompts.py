@@ -170,3 +170,23 @@ def test_revision_prompts():
     assert "approximately 512 words" in letter_revision.user
     assert letter_revision.user.endswith("EDITOR'S LETTER:\nL")
     assert "PART ONE (fixed):\nP\n\nPART TWO (your draft):\nD" in letter_revision.user
+
+
+def test_revision_prompts_sent_add_jds_sentences_after_the_instructions():
+    """JD 2026-11-18: the verbatim P3/P4 stay; the sent versions add one sentence (P3) or two (P4)."""
+    end = "Write only the revised Part Two, as it would appear on the page."
+    self_extra = "Make real revisions; do not return the draft unchanged."
+    letter_extra = (
+        "Make real revisions; do not return the draft unchanged. If you *really* think your draft needs no "
+        "revisions, please say so briefly and why, rather than writing the draft."
+    )
+    assert prompts.P3_SELF_REVISION_SENT == prompts.P3_SELF_REVISION.replace(end, f"{end} {self_extra}")
+    assert prompts.P4_EDITOR_LETTER_REVISION_SENT == prompts.P4_EDITOR_LETTER_REVISION.replace(
+        end, f"{end} {letter_extra}"
+    )
+    assert "set aside any you do not" in prompts.P4_EDITOR_LETTER_REVISION_SENT  # kept
+    assert "If you *really*" not in prompts.P3_SELF_REVISION_SENT
+    built = prompts.letter_revision_prompt("P1 text", "draft text", "the letter", 100).user
+    assert letter_extra in built and "approximately 100 words" in built and built.endswith("the letter")
+    built = prompts.self_revision_prompt("P1 text", "draft text", "my note", 100).user
+    assert self_extra in built and built.endswith("my note")

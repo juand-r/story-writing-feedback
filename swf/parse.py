@@ -156,6 +156,17 @@ class LengthCheck:
     within_tolerance: bool
 
 
+# JD 2026-11-18: the letter-revision prompt now lets the author say briefly why no revision is
+# needed instead of writing the draft. An answer this much shorter than the draft is such a
+# statement, not a story: it is marked "declined" and kept out of the flattening measures.
+DECLINED_MAX_LENGTH_SHARE = 0.3
+
+
+def is_declined_revision(draft: str, revision: str) -> bool:
+    """True if the 'revision' is far shorter than the draft (a note declining to revise, not story text)."""
+    return word_count(revision) < DECLINED_MAX_LENGTH_SHARE * word_count(draft)
+
+
 def check_revision_length(draft: str, revision: str, tolerance: float = LENGTH_TOLERANCE) -> LengthCheck:
     """Flag a revision whose word count is outside ±``tolerance`` of the draft's.
 

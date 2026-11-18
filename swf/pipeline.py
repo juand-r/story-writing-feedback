@@ -45,6 +45,7 @@ from swf.parse import (
     check_quotations,
     check_revision_length,
     extract_letter,
+    is_declined_revision,
     word_count,
 )
 from swf.prompts import (
@@ -604,7 +605,7 @@ def _editor_checks(lens: Lens, part_one: str, draft: str) -> Callable[[str], dic
 
 def _revision_checks(draft: str) -> Callable[[str], dict[str, Any]]:
     def checks(text: str) -> dict[str, Any]:
-        return {"length": asdict(check_revision_length(draft, text))}
+        return {"length": asdict(check_revision_length(draft, text)), "declined": is_declined_revision(draft, text)}
 
     return checks
 

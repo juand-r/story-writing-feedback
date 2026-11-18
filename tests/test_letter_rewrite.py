@@ -193,3 +193,20 @@ def test_old_parse_failure_that_is_salad_is_rewritten_not_a_crash(tmp_path, stor
     summary = run_pipeline(stories, FakeBackend(MODEL), config)  # used to crash with DegenerateLetterError
     records = read(config.store_path)
     assert records[rid(story, 2)]["status"] == STATUS_OK and summary.counts[STAGE][OUTCOME_REWRITTEN] == 1
+
+
+def test_declined_revision_is_marked_and_listed(tmp_path, stories):
+    from swf.parse import is_declined_revision
+
+    draft = "word " * 400
+    assert is_declined_revision(draft, "No revisions needed: the draft already does what the letter asks.")
+    assert not is_declined_revision(draft, "word " * 380)
+    config = make_config(tmp_path)
+    run_pipeline(stories, FakeBackend(MODEL), config)
+    records = read(config.store_path)
+    revision = next(r for r in records.values() if r["stage"] == "R2")
+    assert revision["checks"]["declined"] is False
+    revision["result"]["text"] = "I think the draft needs no revision, because the letter's points are already met."
+    revision["checks"]["declined"] = True
+    report = "\n".join(check_store(config, list(records.values()), KEYS).lines)
+    assert "declined to write (a short note instead): 1" in report

@@ -107,6 +107,12 @@ author sees only the LETTER. **A letter that turns into word salad is thrown out
 again** (JD 2026-11-18): up to 3 tries, each with its own request id and seed; the author only
 ever sees the first try that is not word salad (`docs/run-settings.md`, 2026-11-18).
 
+**Revision prompts changed 2026-11-18 (JD; `docs/observations.md`).** Some authors returned the draft
+unchanged, so both revision prompts now end with "Make real revisions; do not return the draft
+unchanged." The letter-revision prompt (used for the matched and the mismatched letter alike) adds:
+"If you *really* think your draft needs no revisions, please say so briefly and why, rather than
+writing the draft." Such a short statement is marked "declined" and kept out of the measures.
+
 | Revision | Input to the author | Prompt |
 |---|---|---|
 | R1 | Own draft + own author's note, no editor | P3 (self-revision) |

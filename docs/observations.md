@@ -62,3 +62,7 @@ the prompt only enters the repetition penalty, which is 1.0 here, i.e. off).
 will show the rates per author with confidence intervals. One more question: is Qwen's copying a
 result of its settings? That could be tested by re-running Qwen's R1 and R2x–R5x prompts at 1.2
 on the same stories. It is not run; that is JD's call.
+
+**Follow-up 2026-11-18:** JD changed both revision prompts to ask for real revisions (letter
+revisions may instead decline briefly, with a reason): `docs/run-settings.md`, "Decision 2026-11-18 —
+revision prompts". Canary v4 measures the copy rates again under the new prompts.

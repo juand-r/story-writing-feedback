@@ -17,6 +17,13 @@ Three gaps in the brainstorm are filled here, each behind a named constant:
   takes P2.5, except that the author's-note editor (P2.4) takes the letter variant
   headed "For author's note editor" in the brainstorm.
 
+Revision prompts changed 2026-11-18 (JD; docs/observations.md): some authors returned the draft
+unchanged. P3 and P4 above stay verbatim; the pipeline sends ``P3_SELF_REVISION_SENT`` and
+``P4_EDITOR_LETTER_REVISION_SENT``, which add JD's sentences (``REAL_REVISION_SELF``,
+``REAL_REVISION_LETTER``) right after "Write only the revised Part Two, as it would appear on the
+page." The same P4 text is used for the matched and the mismatched letter, so the two letter
+conditions still differ only in the letter.
+
 Optional (off by default; JD 2026-11-17): the craft, creativity and meaning editors
 can also be given the author's note. The brainstorm has no text for this, so they
 get ``AUTHOR_NOTE_BLOCK``, the exact opening of P2.4 that introduces the note,
@@ -192,6 +199,27 @@ PART TWO (your draft):
 EDITOR'S LETTER:
 {editor_letter}"""
 
+# JD 2026-11-18: added to the revision prompts (not in the brainstorm). Self-revision: the sentence
+# Claude suggested; letter revision: that sentence plus JD's own second sentence (JD's wording; the
+# final period added).
+REAL_REVISION_SELF = "Make real revisions; do not return the draft unchanged."
+REAL_REVISION_LETTER = (
+    "Make real revisions; do not return the draft unchanged. If you *really* think your draft needs no "
+    "revisions, please say so briefly and why, rather than writing the draft."
+)
+REVISION_INSTRUCTION_END = "Write only the revised Part Two, as it would appear on the page."
+
+
+def _add_after_instructions(template: str, addition: str) -> str:
+    """Insert ``addition`` after the revision instructions' last sentence (which must occur once)."""
+    if template.count(REVISION_INSTRUCTION_END) != 1:
+        raise ValueError("revision template must contain the instruction end exactly once")
+    return template.replace(REVISION_INSTRUCTION_END, f"{REVISION_INSTRUCTION_END} {addition}")
+
+
+P3_SELF_REVISION_SENT = _add_after_instructions(P3_SELF_REVISION, REAL_REVISION_SELF)
+P4_EDITOR_LETTER_REVISION_SENT = _add_after_instructions(P4_EDITOR_LETTER_REVISION, REAL_REVISION_LETTER)
+
 # Not in the brainstorm's P1. Labels copied from P3 so that P1 can show the story "below".
 P1_STORY_BLOCK = """PART ONE (fixed):
 {prefix}
@@ -312,13 +340,17 @@ def editor_prompt(lens: Lens, prefix: str, draft: str, author_note: str | None =
 
 def self_revision_prompt(prefix: str, draft: str, author_note: str, n_draft_words: int) -> Prompt:
     """P3: the author revises Part Two with only its own note."""
-    user = fill(P3_SELF_REVISION, n_draft_words=n_draft_words, prefix=prefix, draft=draft, author_note=author_note)
+    user = fill(P3_SELF_REVISION_SENT, n_draft_words=n_draft_words, prefix=prefix, draft=draft, author_note=author_note)
     return Prompt(system=EDITOR_AND_REVISION_SYSTEM, user=user)
 
 
 def letter_revision_prompt(prefix: str, draft: str, editor_letter: str, n_draft_words: int) -> Prompt:
     """P4: the author revises Part Two after reading one editor's letter."""
     user = fill(
-        P4_EDITOR_LETTER_REVISION, n_draft_words=n_draft_words, prefix=prefix, draft=draft, editor_letter=editor_letter
+        P4_EDITOR_LETTER_REVISION_SENT,
+        n_draft_words=n_draft_words,
+        prefix=prefix,
+        draft=draft,
+        editor_letter=editor_letter,
     )
     return Prompt(system=EDITOR_AND_REVISION_SYSTEM, user=user)
