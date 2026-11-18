@@ -27,6 +27,7 @@ from dataclasses import dataclass, field
 
 from swf.backends.models import MODEL_SPECS
 from swf.donors import assign_donors, load_groups
+from swf.parse import LetterParseError, extract_letter
 from swf.pipeline import (
     EDITOR_PREFIX,
     LETTER_PARSE_FAILURE,
@@ -155,8 +156,19 @@ def check_store(
     # 1. Status. Letter-parse failures are allowed up to a share of letters; everything else is hard.
     statuses = Counter(r["status"] for r in records)
     lines.append(f"status counts: {dict(statuses)}")
-    parse_failures = [r for r in records if (r["failure_reason"] or "").startswith(LETTER_PARSE_FAILURE)]
-    parse_failure_ids = {r["request_id"] for r in parse_failures}
+    # A letter that failed to parse when stored but parses with the current parser is recovered
+    # (the pipeline uses it too, see run_pipeline); only letters that still fail count.
+    parse_failures, recovered = [], []
+    for r in records:
+        if (r["failure_reason"] or "").startswith(LETTER_PARSE_FAILURE):
+            try:
+                extract_letter(r["result"]["text"])
+                recovered.append(r)
+            except LetterParseError:
+                parse_failures.append(r)
+    if recovered:
+        lines.append(f"letters recovered by the current parser: {[r['request_id'] for r in recovered]}")
+    parse_failure_ids = {r["request_id"] for r in parse_failures + recovered}
     for r in records:
         if r["status"] != STATUS_OK and r["request_id"] not in parse_failure_ids:
             hard.append(f"{r['request_id']}: {r['status']} ({r['failure_reason']})")

@@ -221,3 +221,28 @@ def test_edit_phase_before_any_draft_defers_rather_than_fails(tmp_path, stories)
     summary = run_pipeline(stories, None, config, editor_backend=FakeBackend(EDITOR), phases=(PHASE_EDIT,))
     assert summary.n_problems == 5 * 4  # editors are skipped: they need drafts, which do not exist
     assert summary.counts["P1"]["deferred"] == 5
+
+
+def test_check_counts_letters_the_current_parser_recovers_as_recovered(tmp_path, stories, monkeypatch):
+    import swf.pipeline as pipeline_module
+
+    config = make_config(tmp_path)
+    real = pipeline_module._editor_checks
+
+    def strict(lens, part_one, draft):
+        inner = real(lens, part_one, draft)
+
+        def checks(text):
+            if lens is Lens.CREATIVITY:
+                raise pipeline_module.LetterParseError("too strict")
+            return inner(text)
+
+        return checks
+
+    monkeypatch.setattr(pipeline_module, "_editor_checks", strict)
+    run_pipeline(stories, FakeBackend(AUTHOR), config, editor_backend=FakeBackend(EDITOR))
+    monkeypatch.setattr(pipeline_module, "_editor_checks", real)
+    run_pipeline(stories, FakeBackend(AUTHOR), config, editor_backend=FakeBackend(EDITOR))
+    result = check_store(config, records_of(config.store_path), KEYS)
+    assert result.passed, result.hard  # 5 of 20 stored as failed, all recovered: not over the 10% limit
+    assert any("recovered by the current parser" in line for line in result.lines)

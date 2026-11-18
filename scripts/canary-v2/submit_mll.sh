@@ -7,8 +7,8 @@
 # Settings: docs/run-settings.md (--max-model-len 32768, --generation-config vllm, thinking off).
 #
 # Usage (project root on Spark): scripts/canary-v2/submit_mll.sh llama|qwen|gemma|edit-api [--after <jobid>]
-# Afterwards: scripts/canary-v2/harvest_mll.sh <name> <jobid>  (open authors)
-#             scripts/canary-v2/run_api.sh <gpt|opus> revise    (API authors)
+# Afterwards: scripts/canary-v2/harvest_mll.sh <name> <jobid>         (open authors)
+#             scripts/canary-v2/run_api.sh <gpt|opus> revise <jobid>  (API authors; the edit-api job id)
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 REMOTE=/datastor2/jdr/Projects/story-writing-feedback
@@ -41,6 +41,8 @@ raca ssh mll "mkdir -p $REMOTE/outputs/canary-v2"
 if [[ $1 == edit-api ]]; then
   for m in gpt-5.5 opus-5.5; do
     [[ -s outputs/canary-v2/$m.jsonl ]] || { echo "FATAL: run scripts/canary-v2/run_api.sh ${m%%-*} draft first" >&2; exit 1; }
+    # Keep letters an earlier edit job already wrote on mll: fetch first (keeps the longer copy).
+    if raca ssh mll "test -s $REMOTE/outputs/canary-v2/$m.jsonl"; then scripts/canary-v2/fetch_store.sh "outputs/canary-v2/$m.jsonl"; fi
     raca upload mll "outputs/canary-v2/$m.jsonl" "$REMOTE/outputs/canary-v2/$m.jsonl"
     [[ $(md5sum < "outputs/canary-v2/$m.jsonl") == $(raca ssh mll "md5sum < $REMOTE/outputs/canary-v2/$m.jsonl") ]] \
       || { echo "FATAL: $m store differs on mll after upload" >&2; exit 1; }

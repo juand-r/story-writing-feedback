@@ -2,7 +2,7 @@
 #SBATCH --job-name=swf-pair
 #SBATCH --partition=allnodes
 #SBATCH --cpus-per-task=16
-#SBATCH --mem=128G
+#SBATCH --mem=256G
 #SBATCH --time=06:00:00
 #SBATCH --output=/datastor2/jdr/Projects/story-writing-feedback/logs/vllm_mll_pair_%j.log
 #
@@ -25,6 +25,10 @@ source /datastor2/jdr/Projects/story-writing-feedback/scripts/mll_env.sh  # noth
 
 REPO=/datastor2/jdr/Projects/story-writing-feedback
 export VLLM_WORKER_MULTIPROC_METHOD=spawn
+# Count CUDA-graph memory when sizing the KV cache. Without it, Qwen3.8-27B on 2 A40s ran out of
+# memory while capturing CUDA graphs (job 127325: 12.4 GiB KV cache + an estimated 5.8 GiB of graphs).
+# Changes only how many requests fit at once, not the outputs.
+export VLLM_MEMORY_PROFILER_ESTIMATE_CUDAGRAPHS=1
 export HF_HOME=/datastor2/jdr/.cache/huggingface
 export HF_HUB_OFFLINE=1  # weights must already be downloaded; never fetch inside a job
 export TMPDIR=/datastor2/jdr/tmp
@@ -44,6 +48,7 @@ done
 [[ $GENERATION_CONFIG == auto || $GENERATION_CONFIG == vllm ]] || die "GENERATION_CONFIG must be auto or vllm"
 [[ $# -gt 0 ]] || die "no pipeline command given"
 [[ -x $VLLM_ENV/bin/python ]] || die "$VLLM_ENV/bin/python not found"
+command -v ss >/dev/null || die "ss (iproute2) not found; the health check needs it"
 AUTHOR_MODEL=${AUTHOR_MODEL:-}
 AUTHOR_TP=${AUTHOR_TP:-0}
 if [[ -n $AUTHOR_MODEL ]]; then
@@ -109,8 +114,10 @@ start_server editor "$EDITOR_MODEL" "$EDITOR_REVISION" "$EDITOR_TP" "$EDITOR_REA
 
 wait_healthy() {  # name port pid model
   local deadline=$((SECONDS + HEALTH_TIMEOUT_S))
-  # Healthy = our process is alive AND the port serves our model (not another job's server).
-  until kill -0 "$3" 2>/dev/null && curl -sf "http://127.0.0.1:$2/health" >/dev/null \
+  # Healthy = our process is alive, owns the listening socket on the port, and the port serves
+  # our model (so another job's server on a clashing port is never mistaken for ours).
+  until kill -0 "$3" 2>/dev/null && ss -ltnp "sport = :$2" 2>/dev/null | grep -q "pid=$3," \
+      && curl -sf "http://127.0.0.1:$2/health" >/dev/null \
       && curl -sf "http://127.0.0.1:$2/v1/models" | grep -qF "\"$4\""; do
     kill -0 "$3" 2>/dev/null || { tail -n 60 "$REPO/logs/vllm_mll_pair_${SLURM_JOB_ID}_$1.log" >&2; die "$1 server exited before becoming healthy"; }
     (( SECONDS < deadline )) || { tail -n 60 "$REPO/logs/vllm_mll_pair_${SLURM_JOB_ID}_$1.log" >&2; die "$1 server not healthy after ${HEALTH_TIMEOUT_S}s"; }
