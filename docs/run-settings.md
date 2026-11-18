@@ -226,3 +226,17 @@ comparison, `summary.md`). Garbage from the first word on a clean prompt: 1 of 4
   Llama job's scripts stay untouched): same 5 stories. GPT-5.5, Opus 5.5 and Gemma reuse their
   canary-v2 drafts, notes and self-revisions R1 (identical requests: the editor is not involved);
   all letters, all letter-based revisions, and everything Qwen and Llama write are new.
+
+**Result 2026-11-18 — first-token probe (job 127873, `scripts/diag/analyze_probe.py`,
+`outputs/diag-qwen-degeneration/probe-summary.md`, uploaded to the diagnosis dataset's extras/).**
+200 runs (100 per prompt) at 1.2 / 0.95, 8 at once: **0 garbage starts.** The first token was
+always one of the model's top three ("NOTES" 196 times, "##" 3, "#" 1); no hidden control token was
+ever generated. Bound from the logged probabilities: at the first position the model's top 20
+tokens hold 99.9% of the probability, and still at least 97.9% after temperature 1.2, so top-p
+0.95 can only ever pick among those 20. The stored garbage letter's first token ("Pregnancy") is
+ranked 171,857th, so **correct sampling cannot have produced it.** Something went wrong inside the
+server for that one request (wrong probabilities, or a sampling fault); a hidden token before it is
+not excluded, but none appeared in 200 runs. It is rare: 2 garbage starts in about 700 letter
+generations at 1.2 (80 in canary v2, 455 diagnosis re-runs, 200 probe runs), 0 in 260 at the
+recommended settings. Cause not found. The checker's word-salad test flags such a letter as a hard
+failure, so it cannot pass a run silently.
