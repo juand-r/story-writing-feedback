@@ -33,7 +33,8 @@ LICENSE = "cc-by-4.0"  # prompts contain Tell Me A Story text (CC-BY 4.0)
 MODEL = "Qwen/Qwen3.8-27B @ 37561816e66b5b9153b1b64c10968c18c1e6f4a0 (bf16, vLLM 0.19.1, TP 2 on A40)"
 DESCRIPTION = (
     "Diagnosis of Qwen3.8-27B word salad in canary v2: the 16 failed prompts re-run under six "
-    "settings. Result: about 5-10% word salad at temperature 1.2 whatever the server setup; 0/130 at Qwen's "
+    "settings. Result: about 8-12% word salad at temperature 1.2 whatever the server setup (stricter test "
+    "of 2026-11-18); 0/130 at Qwen's "
     "recommended thinking-off settings. Summary in extras/summary.md; plan and decision in docs/run-settings.md."
 )
 JOBS = "mll:127723 (main), 127724 (one at a time), 127725 (--enforce-eager), 127782 (transformers 5.8.0)"
