@@ -9,8 +9,9 @@ donor_seed = 0
 donor_groups_path = "annotations/tmas_prompt_groups.csv"
 editors_see_author_note = false
 
-# TRIAL, not adopted (JD 2026-11-18: "experiment with the recommended Llama settings"):
-# Meta's generation_config.json values. At 1.2 / 0.95 all canary-v1 Llama drafts were word salad.
+# JD 2026-11-18: Llama uses Meta's recommended settings (its generation_config.json), adopted after
+# the diagnosis: word salad in 96/100 drafts at 1.2 / 0.95 vs 0/100 at 0.6 / 0.9 (docs/run-settings.md).
+# (This canary was submitted as a trial at these settings; they were adopted afterwards.)
 [sampling]
 temperature = 0.6
 top_p = 0.9

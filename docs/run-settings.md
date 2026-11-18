@@ -14,7 +14,9 @@ Config files: `configs/canary/*.toml` (one per model). Model revisions:
 | Claude Opus 5.5 (`claude-opus-5-5`) | Anthropic API | API default (the API rejects any value) | API default | always on (cannot be switched off) | `effort = "medium"` |
 
 **Changed 2026-11-18 for Qwen3.8-27B (JD): Qwen's recommended thinking-off settings — see
-"Decision 2026-11-18" at the end of this file. The table above is the original decision.**
+"Decision 2026-11-18" at the end of this file. Changed 2026-11-18 for Llama-3.1-8B (JD): Meta's
+recommended temperature 0.6, top-p 0.9 — see "Decision 2026-11-18 — Llama". The table above is
+the original decision.**
 
 The same settings apply to every stage (draft, author's note, editors,
 revisions). Temperature 1.2 and top-p 0.95 are the values Li et al. used for
@@ -279,7 +281,7 @@ prompts, 20 runs each:
 Canary-v3 Llama trial at 0.6 / 0.9 (job 127889, full pipeline with Qwen letters at the new
 settings): 75/75 records ok, 0 word salad, 20/20 letters parse, drafts 0.72–1.02x the target,
 revisions all changed from the draft (similarity 0.27–0.92). The trial setting is NOT adopted;
-that is JD's decision.
+that is JD's decision. (Adopted later the same day: see "Decision 2026-11-18 — Llama".)
 
 **Observation 2026-11-18 — canary v3, Qwen as author at the recommended settings:** its
 self-revision (R1) and its revisions with a letter about a different story (R2x–R5x) are mostly
@@ -290,3 +292,18 @@ suggestions aside ("act on the suggestions you find persuasive, and set aside an
 Gemma also often leaves its draft unchanged with a mismatched letter (red-team brief item 14
 expected this). Not a pipeline fault; recorded for the analysis: for Qwen at these settings, R1 is
 effectively "no revision".
+
+## Decision 2026-11-18 — Llama uses Meta's recommended settings (JD)
+
+JD, after the Llama diagnosis: "use the 0.6 / 0.9 setting as the default for llama". From now on
+Llama-3.1-8B-Instruct runs with temperature 0.6 and top-p 0.9 (the values in its
+`generation_config.json`), no top-k, no penalties, for every stage it writes (drafts, notes,
+revisions). Config: `configs/canary-v3/llama-3.1-8b.toml` (values unchanged from the trial; the
+comment now says adopted). Evidence: word salad in 96/100 drafts at 1.2 / 0.95 (median 6.4x the
+target length) vs 0/100 at 0.6 / 0.9 (median 0.97x); the canary-v3 Llama run at 0.6 / 0.9 passed
+every check.
+
+Settings now differ by model: Qwen3.8-27B (editor and author) 0.7 / 0.8 / top-k 20 / presence
+penalty 1.5; Llama-3.1-8B 0.6 / 0.9; Gemma-4-31B-it 1.2 / 0.95 (no word salad seen); GPT-5.5 and
+Opus 5.5 API defaults. Every record stores what was sent (`sent_params`); the analysis must report
+the settings per model. The held canary-v2 Llama job (127379, at 1.2 / 0.95) stays on hold (JD).

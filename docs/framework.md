@@ -248,6 +248,7 @@ target.
    effort. Full table and implementation details: `docs/run-settings.md`.
    Changed 2026-11-18 (JD): Qwen3.8-27B uses Qwen's recommended thinking-off settings
    (temperature 0.7, top-p 0.8, top-k 20, presence penalty 1.5).
+   Changed 2026-11-18 (JD): Llama-3.1-8B uses Meta's recommended temperature 0.6, top-p 0.9.
 3. ~~Thinking on or off~~ Decided by JD 2026-11-17: thinking OFF for the open
    models (Qwen3.8 and Gemma-4 via `chat_template_kwargs: {enable_thinking: false}`;
    Llama-3.1 has no thinking mode). May be tried on later. Claude Opus 5.5 cannot

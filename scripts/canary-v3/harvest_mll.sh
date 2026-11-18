@@ -21,7 +21,7 @@ grep -E "pipeline (command )?exit" "logs/vllm_mll_pair_$JOB.log" || echo "WARNIN
 case "$NAME" in
   gemma-4-31b) NOTE="Canary v3: letters by Qwen3.8-27B at Qwen's recommended thinking-off settings (0.7 / 0.8 / top-k 20 / presence penalty 1.5). Rows P0, P1 and R1 are reused from canary v2 (job 127380; Gemma's settings are unchanged); all other rows are from this job." ;;
   qwen3.8-27b) NOTE="Canary v3: Qwen3.8-27B as author and editor at Qwen's recommended thinking-off settings (0.7 / 0.8 / top-k 20 / presence penalty 1.5)." ;;
-  llama-3.1-8b) NOTE="Canary v3 LLAMA TRIAL: Llama-3.1-8B as author at Meta's recommended temperature 0.6 / top-p 0.9 (not an adopted setting; JD asked to experiment); letters by Qwen3.8-27B at Qwen's recommended settings." ;;
+  llama-3.1-8b) NOTE="Canary v3: Llama-3.1-8B as author at Meta's recommended temperature 0.6 / top-p 0.9 (run as a trial, adopted as Llama's setting by JD on 2026-11-18 after word salad in 96/100 drafts at 1.2 vs 0/100 at 0.6 / 0.9); letters by Qwen3.8-27B at Qwen's recommended settings." ;;
   *) echo "FATAL: no description note for $NAME" >&2; exit 1 ;;
 esac
 # vLLM logs (and otherwise ignores) request fields it does not know; that would silently drop a setting.
