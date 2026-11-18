@@ -16,7 +16,7 @@ from collections import defaultdict
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from analyze_degeneration import wilson  # noqa: E402
+from analyze_degeneration import load, wilson  # noqa: E402
 
 LABELS = {"meta-rec": "Meta's recommended: temperature 0.6, top-p 0.9", "t1.2": "temperature 1.2, top-p 0.95"}
 
@@ -35,6 +35,9 @@ def main() -> int:
         "",
         "The 5 canary draft prompts, 20 runs each per setting, capped at 8,192 tokens. Canary v1 at",
         "1.2 / 0.95: 5 of 5 drafts word salad, 5,400-8,500 words for 560-1,246-word targets.",
+        "Word salad = swf.degeneration.is_degenerate, recomputed from the text: a 200-word stretch",
+        "under 15% function words or a 50-word stretch under 11% (the 50-word test and full coverage",
+        "of the text's end were added 2026-11-18; the flag stored at generation time used only the first rule).",
         "",
         "| Setting | Word salad (95% CI) | Words / target: median (range) | Hit the 8,192-token cap |",
         "|---|---|---|---|",
@@ -45,8 +48,10 @@ def main() -> int:
         if not path.exists():
             lines.append(f"| {label} | (no file) | | |")
             continue
-        rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
+        rows = load(path)  # `salad` recomputed by the current word-salad test
         k = sum(r["salad"] for r in rows)
+        newly = sum(r["salad"] and not r["salad_stored"] for r in rows)
+        label = f"{label} [+{newly} found by the stricter test]" if newly else label
         lo, hi = wilson(k, len(rows))
         ratios = [len(r["text"].split()) / prompts[r["request_id"]]["target_words"] for r in rows]
         capped = sum(r["finish_reason"] == "length" for r in rows)

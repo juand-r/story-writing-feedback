@@ -18,6 +18,7 @@ from collections import defaultdict
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from swf.degeneration import is_degenerate  # noqa: E402
 from swf.parse import LetterParseError, extract_letter  # noqa: E402
 
 PLANNING_START = re.compile(r"^\s*(the user wants|okay, |let me |i need to|thinking process)", re.IGNORECASE)
@@ -42,7 +43,12 @@ def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
 
 
 def load(path: Path) -> list[dict]:
-    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
+    """Rows with `salad` recomputed by the current test (the stored flag is kept as `salad_stored`)."""
+    rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
+    for r in rows:
+        if "salad" in r:  # generation rows (scoring rows have none)
+            r["salad_stored"], r["salad"] = r["salad"], is_degenerate(r["text"])
+    return rows
 
 
 def letter_parses(text: str) -> bool:
@@ -63,7 +69,10 @@ def main() -> int:
     lines += [
         "## Re-runs of the 16 failed prompts",
         "",
-        "Word salad = function-word share below 0.15 in some 200-word window. 'Clean input' = the",
+        "Word salad = swf.degeneration.is_degenerate, recomputed from the text: a 200-word stretch",
+        "under 15% function words or a 50-word stretch under 11% (the 50-word test and full coverage",
+        "of the text's end were added 2026-11-18; the flag stored at generation time used only the first rule).",
+        "'Clean input' = the",
         "prompt itself has no word salad (13 prompts); 'salad in input' = revisions of the degenerate",
         "story-010 draft (3 prompts), where the model is asked to revise garbage.",
         "",
@@ -85,6 +94,8 @@ def main() -> int:
         parsed = sum(letter_parses(r["text"]) for r in letters)
         planning = sum(bool(PLANNING_START.match(r["text"])) for r in rows)
         capped = sum(r["finish_reason"] == "length" for r in rows)
+        newly = sum(r["salad"] and not r["salad_stored"] for r in rows)
+        label = f"{label} [+{newly} found by the stricter test]" if newly else label
         lines.append(
             f"| {label} | {k}/{len(clean)} = {k / len(clean):.1%} ({lo:.1%}–{hi:.1%}) "
             f"| {sum(r['salad'] for r in dirty)}/{len(dirty)} | {parsed}/{len(letters)} | {planning}/{len(rows)} "

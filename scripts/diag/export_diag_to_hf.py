@@ -20,6 +20,9 @@ from hf_utility.config import get_org
 from hf_utility.upload import _generate_readme, upload_file_to_repo
 from key_handler import KeyHandler
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from swf.degeneration import is_degenerate, min_function_word_share, min_short_window_share  # noqa: E402
+
 EXPERIMENT = "story-writing-feedback"
 DATASET = "story-writing-feedback-diag-qwen-degeneration"
 REPO_URL = "https://github.com/juand-r/story-writing-feedback"
@@ -42,13 +45,15 @@ COLUMNS = {
     "request_id": "Canary-v2 request whose prompt is re-run (story|author|stage[|donor=..][|editor=..])",
     "sample": "Sample index within (request_id, condition)",
     "seed": "Per-sample seed sent to vLLM",
-    "input_has_salad": "True if the prompt itself already contains word salad (revisions of the degenerate "
-    "story-010 draft)",
+    "input_has_salad": "True if the prompt itself already contains word salad (Qwen diagnosis: revisions of the "
+    "degenerate story-010 draft; always False for the Llama drafts)",
     "model_response": "Full answer text from the model named in the metadata (Qwen: thinking off), capped at the "
     "diagnosis's token limit (4,096 for Qwen, 8,192 for Llama; finish_reason 'length' = hit it)",
-    "salad": "Word salad: function-word share below 0.15 in some 200-word window (swf.checks)",
+    "salad": "Word salad by swf.degeneration.is_degenerate, recomputed at upload: a 200-word stretch under 15% "
+    "function words or a 50-word stretch under 11% (the stricter test of 2026-11-18)",
+    "min_short_window_share": "Lowest share of function words over 50-word windows (0-1; known-good texts >= 0.14)",
     "min_function_word_share": "Lowest share of function words over 200-word windows (0-1; normal prose ~0.4)",
-    "finish_reason": "vLLM finish reason ('length' = hit the 4,096-token diagnosis cap)",
+    "finish_reason": "vLLM finish reason ('length' = hit the diagnosis's token cap, see max_tokens in `sent`)",
     "completion_tokens": "Answer length in tokens",
     "sent": "JSON of every request parameter sent except the messages",
     "seconds": "Wall-clock seconds for the request",
@@ -79,8 +84,9 @@ def main() -> int:
                     "seed": r["seed"],
                     "input_has_salad": r["input_has_salad"],
                     "model_response": r["text"],
-                    "salad": r["salad"],
-                    "min_function_word_share": r["min_function_word_share"],
+                    "salad": is_degenerate(r["text"]),
+                    "min_short_window_share": round(min_short_window_share(r["text"]), 4),
+                    "min_function_word_share": round(min_function_word_share(r["text"]), 4),
                     "finish_reason": r["finish_reason"],
                     "completion_tokens": r["completion_tokens"],
                     "sent": json.dumps(r["sent"]),
@@ -107,7 +113,10 @@ def main() -> int:
         "canary": False,
         "code": f"{REPO_URL} @ {commit}",
         "input_datasets": ["google-deepmind/tell_me_a_story (CC-BY 4.0)", "latkes/story-writing-feedback-canary-v2-*"],
-        "hyperparameters": {"max_tokens": 4096, "see_column": "sent"},
+        "hyperparameters": {
+            "max_tokens": sorted({json.loads(r["sent"])["max_tokens"] for r in rows}),
+            "see_column": "sent",
+        },
     }
     tags = [EXPERIMENT, "diagnosis"]
     readme = _generate_readme(dataset, args.dataset, metadata, tags, get_org(), columns).replace(
