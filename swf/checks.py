@@ -12,11 +12,15 @@ Hard checks:
     the thinking switch, and the full output limit for API models;
   * open models: the vLLM server's context length is the expected one, and no thinking text;
   * R2–R5 differ from each other, R1 differs from them, and not every revision equals the draft;
-  * mismatched-letter donors: never the story itself or its prompt group, each story donates once.
+  * mismatched-letter donors: never the story itself or its prompt group, each story donates once;
+  * no word salad in any text (swf.degeneration.is_degenerate). A word-salad letter that was
+    discarded and rewritten (2026-11-18; "|attempt=N" ids) is fine when a usable try exists;
+  * every letter-based revision's prompt contains the usable letter (never a discarded try).
 Soft checks (reported for reading, never pass/fail by themselves): single revisions unchanged
 from the draft (an author may ignore a letter, especially a mismatched one), letter quotation
 accuracy, aims labels, draft and revision length, text repeating Part One, repetition and
-non-ASCII signs of degenerate text. Numbers do not replace reading the outputs.
+non-ASCII signs of degenerate text, characters from non-Latin scripts, drafts and revisions that
+open with a remark ("Here is the revised Part Two:"). Numbers do not replace reading the outputs.
 """
 
 import difflib
@@ -221,7 +225,7 @@ def check_store(
     # (the pipeline uses it too, see run_pipeline); only letters that still fail count.
     parse_failures, recovered = [], []
     for r in records:
-        if (r["failure_reason"] or "").startswith(LETTER_PARSE_FAILURE):
+        if (r["failure_reason"] or "").startswith(LETTER_PARSE_FAILURE) and r["request_id"] not in discarded_ids:
             try:
                 extract_letter(r["result"]["text"])
                 recovered.append(r)
@@ -403,7 +407,7 @@ def check_store(
     # 8. Editors (soft).
     lines += ["", "## Editor letters"]
     for lens in Lens:
-        recs = [r for r in records if r["stage"] == editor_stages[lens]]
+        recs = [r for r in records if r["stage"] == editor_stages[lens] and r["request_id"] not in discarded_ids]
         ok = [r for r in recs if r["status"] == STATUS_OK]
         quotes = [q for r in ok for q in r["checks"]["letter_quotations_in_story"]]
         found = sum(q["verbatim_ignoring_whitespace"] for q in quotes)

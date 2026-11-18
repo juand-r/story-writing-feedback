@@ -70,7 +70,7 @@ def main() -> int:
         "## Re-runs of the 16 failed prompts",
         "",
         "Word salad = swf.degeneration.is_degenerate, recomputed from the text: a 200-word stretch",
-        "under 15% function words or a 50-word stretch under 11% (the 50-word test and full coverage",
+        "under 15% function words or a 50-word stretch under 9% (the 50-word test and full coverage",
         "of the text's end were added 2026-11-18; the flag stored at generation time used only the first rule).",
         "'Clean input' = the",
         "prompt itself has no word salad (13 prompts); 'salad in input' = revisions of the degenerate",

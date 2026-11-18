@@ -36,7 +36,7 @@ def main() -> int:
         "The 5 canary draft prompts, 20 runs each per setting, capped at 8,192 tokens. Canary v1 at",
         "1.2 / 0.95: 5 of 5 drafts word salad, 5,400-8,500 words for 560-1,246-word targets.",
         "Word salad = swf.degeneration.is_degenerate, recomputed from the text: a 200-word stretch",
-        "under 15% function words or a 50-word stretch under 11% (the 50-word test and full coverage",
+        "under 15% function words or a 50-word stretch under 9% (the 50-word test and full coverage",
         "of the text's end were added 2026-11-18; the flag stored at generation time used only the first rule).",
         "",
         "| Setting | Word salad (95% CI) | Words / target: median (range) | Hit the 8,192-token cap |",

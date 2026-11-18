@@ -159,8 +159,37 @@ def test_word_salad_at_the_very_end_is_caught():
     salad = (salad + " ") * 2  # 52 salad words, like the end of Llama sample 17 at temperature 1.2
     text = prose + salad  # ~210 words of prose, then 52 salad words: the 200-word windows average it away
     assert min_function_word_share(text) >= 0.15
-    assert min_short_window_share(text) < 0.11 and is_degenerate(text)
+    assert min_short_window_share(text) < 0.09 and is_degenerate(text)
     # The last 200-word window now reaches the final word (it used to stop up to 49 words short).
     words = (prose * 2).split()
     tail_salad = " ".join(words[:251]) + " " + " ".join(["zork"] * 49)
     assert min_function_word_share(tail_salad) < min_function_word_share(" ".join(words[:300]))
+
+
+def test_rewritten_is_not_counted_when_the_replacement_also_fails(tmp_path, stories):
+    story = KEYS[0]
+    config = make_config(tmp_path)
+    backend = FakeBackend(MODEL, salad_ids=frozenset({rid(story)}), no_letter_ids=frozenset({rid(story, 2)}))
+    summary = run_pipeline(stories, backend, config)
+    assert summary.counts[STAGE][OUTCOME_REWRITTEN] == 0  # try 2 failed to parse: no usable letter
+    assert summary.n_problems >= 2  # the salad try and the unparseable try both stay problems
+
+
+def test_old_parse_failure_that_is_salad_is_rewritten_not_a_crash(tmp_path, stories):
+    from swf.pipeline import LETTER_PARSE_FAILURE
+
+    story = KEYS[0]
+    config = make_config(tmp_path)
+    run_pipeline(stories, FakeBackend(MODEL), config, phases=("draft",))
+    run_pipeline(stories, FakeBackend(MODEL), config, phases=("edit",))
+    lines = []
+    for line in config.store_path.read_text().splitlines():
+        r = json.loads(line)
+        if r["request_id"] == rid(story):  # an old record: rejected for parsing, text is word salad
+            r["status"], r["failure_reason"] = STATUS_FAILED, f"{LETTER_PARSE_FAILURE}: no LETTER heading"
+            r["result"]["text"] = " ".join(f"Pregnancy{i} SiderPointer" for i in range(150))
+        lines.append(json.dumps(r))
+    config.store_path.write_text("\n".join(lines) + "\n")
+    summary = run_pipeline(stories, FakeBackend(MODEL), config)  # used to crash with DegenerateLetterError
+    records = read(config.store_path)
+    assert records[rid(story, 2)]["status"] == STATUS_OK and summary.counts[STAGE][OUTCOME_REWRITTEN] == 1

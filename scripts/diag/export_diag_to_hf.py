@@ -51,8 +51,9 @@ COLUMNS = {
     "model_response": "Full answer text from the model named in the metadata (Qwen: thinking off), capped at the "
     "diagnosis's token limit (4,096 for Qwen, 8,192 for Llama; finish_reason 'length' = hit it)",
     "salad": "Word salad by swf.degeneration.is_degenerate, recomputed at upload: a 200-word stretch under 15% "
-    "function words or a 50-word stretch under 11% (the stricter test of 2026-11-18)",
-    "min_short_window_share": "Lowest share of function words over 50-word windows (0-1; known-good texts >= 0.14)",
+    "function words or a 50-word stretch under 9% (the stricter test of 2026-11-18)",
+    "min_short_window_share": "Lowest share of function words over 50-word windows "
+    "(0-1; lowest known-good text 0.10, word salad <= 0.08)",
     "min_function_word_share": "Lowest share of function words over 200-word windows (0-1; normal prose ~0.4)",
     "finish_reason": "vLLM finish reason ('length' = hit the diagnosis's token cap, see max_tokens in `sent`)",
     "completion_tokens": "Answer length in tokens",

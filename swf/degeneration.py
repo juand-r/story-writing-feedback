@@ -16,12 +16,12 @@ FUNCTION_WORD_WINDOW = 200
 FUNCTION_WORD_STEP = 50
 DEGENERATE_FUNCTION_WORD_SHARE = 0.15
 # Added 2026-11-18 (data validator): salad confined to the last sentence or two is averaged away
-# in a 200-word window, so 50-word windows are checked too. Calibration: of 1,040 known-good texts
-# (GPT-5.5, Opus 5.5, canary-v3 letters and texts, recommended-setting diagnosis runs) none has a
-# 50-word window below 0.14 (structured letter NOTES are lowest); end-of-text salad scored 0.00-0.10.
+# in a 200-word window, so every 50-word stretch is checked too (1-word steps). Calibration on
+# 1,270 known-good texts (GPT-5.5, Opus 5.5, canary-v3 letters and texts, recommended-setting
+# diagnosis runs, 460 human TMAS texts): lowest 0.10 (a canary-v1 GPT-5.5 letter's list of nouns),
+# then 0.16. End-of-text salad in the diagnosis scored 0.00-0.08, with two borderline cases at 0.10.
 SHORT_WINDOW = 50
-SHORT_STEP = 10
-DEGENERATE_SHORT_WINDOW_SHARE = 0.11
+DEGENERATE_SHORT_WINDOW_SHARE = 0.09
 
 
 def _words(text: str) -> list[str]:
@@ -50,12 +50,17 @@ def min_short_window_share(text: str) -> float:
     words = _words(text)
     if len(words) < SHORT_WINDOW:
         return 1.0
-    return _min_window_share(words, SHORT_WINDOW, SHORT_STEP)
+    is_function = [w in FUNCTION_WORDS for w in words]
+    count = best = sum(is_function[:SHORT_WINDOW])
+    for i in range(SHORT_WINDOW, len(words)):  # every 50-word stretch, one word at a time
+        count += is_function[i] - is_function[i - SHORT_WINDOW]
+        best = min(best, count)
+    return best / SHORT_WINDOW
 
 
 def is_degenerate(text: str) -> bool:
     """True if the text contains word salad: a 200-word stretch under 15% function words, or a
-    50-word stretch under 11%."""
+    50-word stretch under 9%."""
     return (
         min_function_word_share(text) < DEGENERATE_FUNCTION_WORD_SHARE
         or min_short_window_share(text) < DEGENERATE_SHORT_WINDOW_SHARE

@@ -449,9 +449,12 @@ class DegenerateLetterError(ValueError):
 def is_degenerate_letter_record(record: dict[str, Any]) -> bool:
     """True if this stored editor record must be replaced: rejected as word salad when written,
     or (records written before 2026-11-18) accepted then but word salad by today's test."""
-    if (record["failure_reason"] or "").startswith(DEGENERATE_LETTER):
+    reason = record["failure_reason"] or ""
+    if reason.startswith(DEGENERATE_LETTER):
         return True
-    return record["status"] == STATUS_OK and is_degenerate(record["result"]["text"])
+    # Older records: accepted, or rejected only for parsing, before the word-salad test ran first.
+    judged_by_text = record["status"] == STATUS_OK or reason.startswith(LETTER_PARSE_FAILURE)
+    return judged_by_text and is_degenerate(record["result"]["text"])
 
 
 def _classify(result: ChatResult) -> tuple[str, str | None]:
@@ -759,10 +762,6 @@ def run_pipeline(
                 if not run_edit and len(tries) < MAX_LETTER_ATTEMPTS:
                     letters_not_yet_written.add((story.key, lens))
                 continue
-            for discarded in tries[:-1]:
-                if discarded["status"] != STATUS_OK:
-                    summary.resolve(stage, discarded["status"], discarded["request_id"])
-                summary.add(stage, OUTCOME_REWRITTEN)  # counted, not a problem
             if record["status"] == STATUS_OK:
                 letters[(story.key, lens)] = record["checks"]["letter"]
             elif (record["failure_reason"] or "").startswith(LETTER_PARSE_FAILURE):
@@ -771,11 +770,17 @@ def run_pipeline(
                 # The store keeps the original failure; the summary counts the recovery.
                 try:
                     checks = _editor_checks(lens, story.part_one, drafts[story.key])(record["result"]["text"])
-                except LetterParseError:
+                except (LetterParseError, DegenerateLetterError):
                     continue
                 letters[(story.key, lens)] = checks["letter"]
                 summary.resolve(stage, record["status"], record["request_id"])
                 summary.add(stage, OUTCOME_REPARSED)  # counted, not a problem
+            if (story.key, lens) in letters:
+                # Only now that a usable letter exists do the discarded tries stop counting as problems.
+                for discarded in tries[:-1]:
+                    if discarded["status"] != STATUS_OK:
+                        summary.resolve(stage, discarded["status"], discarded["request_id"])
+                    summary.add(stage, OUTCOME_REWRITTEN)  # counted, not a problem
 
     # Revisions: R1, R2–R5 and (optionally) R2x–R5x, one generate call.
     donors: dict[str, str] = {}
