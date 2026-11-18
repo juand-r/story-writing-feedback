@@ -29,10 +29,12 @@ import openai
 from swf.backends.base import (
     DEFAULT_MAX_CONCURRENCY,
     DEFAULT_TIMEOUT_S,
+    VLLM_BODY_PARAMS,
     RetryPolicy,
     call_with_retry,
     is_transient,
     run_concurrently,
+    vllm_extra_body,
 )
 from swf.types import ChatRequest, ChatResult
 
@@ -170,6 +172,11 @@ class OpenAICompatibleBackend:
             kwargs["temperature"] = req.temperature
         if req.top_p is not None:
             kwargs["top_p"] = req.top_p
+        if req.presence_penalty is not None:
+            kwargs["presence_penalty"] = req.presence_penalty
+        vllm_only = [name for name in VLLM_BODY_PARAMS if getattr(req, name) is not None]
+        if vllm_only and self.base_url is None:
+            raise ValueError(f"{req.request_id}: {vllm_only} exist only on vLLM servers, not the OpenAI API")
         if req.seed is not None:
             kwargs["seed"] = req.seed
         if req.max_tokens is not None:
@@ -183,8 +190,9 @@ class OpenAICompatibleBackend:
         # else: omitted on purpose; vLLM fills in max_model_len - prompt_length.
         if self.reasoning_effort is not None:
             kwargs["reasoning_effort"] = self.reasoning_effort
-        if self.extra_body:
-            kwargs["extra_body"] = self.extra_body
+        extra_body = vllm_extra_body(self.extra_body, req)
+        if extra_body:
+            kwargs["extra_body"] = extra_body
         return kwargs
 
     def _one(self, req: ChatRequest) -> ChatResult:

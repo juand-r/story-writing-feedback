@@ -28,7 +28,9 @@ class ChatRequest:
 
     max_tokens=None means: use the model's full output limit. temperature/top_p=None
     means: do not send the parameter, so the provider's default applies (required for
-    models that reject them, e.g. Claude Opus 5.5).
+    models that reject them, e.g. Claude Opus 5.5). The same holds for top_k, min_p,
+    presence_penalty and repetition_penalty (added 2026-11-18 for Qwen's recommended
+    settings); top_k, min_p and repetition_penalty are vLLM extensions, sent in the request body.
     """
 
     request_id: str  # unique and deterministic, e.g. "<story_key>|<model>|<stage>"
@@ -38,6 +40,10 @@ class ChatRequest:
     top_p: float | None
     seed: int | None = None
     max_tokens: int | None = None
+    top_k: int | None = None
+    min_p: float | None = None
+    presence_penalty: float | None = None
+    repetition_penalty: float | None = None
 
 
 @dataclass

@@ -118,3 +118,26 @@ def test_word_salad_is_a_hard_failure(tmp_path, canary_stories):
     records[0]["result"]["text"] += " " + salad
     hard = check_store(config, records, CANARY_KEYS).hard
     assert len(hard) == 1 and "degenerate text" in hard[0]
+
+
+QWEN_REC = SamplingConfig(
+    temperature=0.7, top_p=0.8, seed=20261117, top_k=20, min_p=0.0, presence_penalty=1.5, repetition_penalty=1.0
+)
+
+
+def test_new_sampling_settings_pass_when_sent_and_fail_when_missing(tmp_path, canary_stories):
+    config = replace(make_config(tmp_path), sampling=QWEN_REC)
+    run_pipeline(canary_stories, FakeBackend(MODEL), config)
+    records = [json.loads(line) for line in open(config.store_path) if line.strip()]
+    assert check_store(config, records, CANARY_KEYS).passed
+    sent = records[0]["result"]["extra"]["sent_params"]
+    assert sent["presence_penalty"] == 1.5 and sent["extra_body"] == {
+        "top_k": 20,
+        "min_p": 0.0,
+        "repetition_penalty": 1.0,
+    }
+    del records[0]["result"]["extra"]["sent_params"]["presence_penalty"]
+    records[1]["result"]["extra"]["sent_params"]["extra_body"]["top_k"] = 40
+    result = check_store(config, records, CANARY_KEYS)
+    assert len(result.hard) == 2
+    assert "presence_penalty=None" in result.hard[0] and "extra_body=" in result.hard[1]

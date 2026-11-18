@@ -25,6 +25,7 @@ import re
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 
+from swf.backends.base import vllm_extra_body
 from swf.backends.models import MODEL_SPECS
 from swf.donors import assign_donors, load_groups
 from swf.parse import LetterParseError, extract_letter
@@ -134,13 +135,15 @@ def expected_settings(config: PipelineConfig, request_id: str, role: str = ROLE_
         "temperature": s.temperature,
         "top_p": s.top_p,
         "seed": None if s.seed is None else request_seed(s.seed, request_id),
+        "presence_penalty": s.presence_penalty,
     }
     if "reasoning_effort" in args:
         expected["reasoning_effort"] = args["reasoning_effort"]
     if "effort" in args:
         expected["output_config"] = {"effort": args["effort"]}
-    if "extra_body" in args:
-        expected["extra_body"] = args["extra_body"]
+    extra_body = vllm_extra_body(args.get("extra_body"), s)  # top_k / min_p / repetition_penalty go here
+    if extra_body is not None:
+        expected["extra_body"] = extra_body
     spec = MODEL_SPECS.get(model)  # None only for the test FakeBackend's model
     if spec is not None and spec.max_output_tokens is not None:  # API models: the full output limit must be sent
         expected["max_tokens" if spec.backend == "anthropic" else "max_completion_tokens"] = spec.max_output_tokens

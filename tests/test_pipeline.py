@@ -498,3 +498,33 @@ def test_each_request_gets_its_own_reproducible_seed(tmp_path, stories):
     for r in records:
         assert r["result"]["request"]["seed"] == request_seed(config.sampling.seed, r["request_id"])
     assert request_seed(7, "a") == request_seed(7, "a") != request_seed(8, "a")
+
+
+def test_config_reads_new_sampling_keys_and_old_records_still_match(tmp_path, stories):
+    """Added 2026-11-18: top_k, min_p, presence_penalty, repetition_penalty (Qwen's recommended settings).
+    Records written before these fields existed have no such keys; they must still match requests
+    built with the fields unset, so stored drafts can be reused."""
+    path = tmp_path / "run.toml"
+    toml = CONFIG_TOML.format(store=tmp_path / "s.jsonl").replace(
+        "top_p = 0.95\n", "top_p = 0.8\ntop_k = 20\nmin_p = 0.0\npresence_penalty = 1.5\nrepetition_penalty = 1.0\n"
+    )
+    path.write_text(toml, encoding="utf-8")
+    config = load_config(path)
+    assert (config.sampling.top_k, config.sampling.min_p) == (20, 0.0)
+    assert (config.sampling.presence_penalty, config.sampling.repetition_penalty) == (1.5, 1.0)
+    run_pipeline(stories[:2], FakeBackend("fake-model"), config)
+    first = read_store(config.store_path)[0]["result"]["request"]
+    assert first["top_k"] == 20 and first["presence_penalty"] == 1.5
+
+    # An old-format store (no new keys) is reused without complaint when the new fields are unset.
+    old_config = make_config(tmp_path / "old")
+    run_pipeline(stories[:2], FakeBackend(MODEL), old_config)
+    lines = []
+    for line in old_config.store_path.read_text(encoding="utf-8").splitlines():
+        record = json.loads(line)
+        for key in ("top_k", "min_p", "presence_penalty", "repetition_penalty"):
+            del record["result"]["request"][key]
+        lines.append(json.dumps(record))
+    old_config.store_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    summary = run_pipeline(stories[:2], FakeBackend(MODEL), old_config)
+    assert summary is not None  # no "differs from the one built now" error

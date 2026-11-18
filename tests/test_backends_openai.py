@@ -253,3 +253,56 @@ def test_think_tags_in_text_without_parser_raise() -> None:
     with pytest.raises(BatchGenerationError) as ei:
         vllm_backend(server).generate([req()])
     assert isinstance(ei.value.errors[req().request_id], ThinkingInTextError)
+
+
+# ------------------------------------------- Qwen's recommended settings (added 2026-11-18)
+QWEN_REC = {
+    "temperature": 0.7,
+    "top_p": 0.8,
+    "top_k": 20,
+    "min_p": 0.0,
+    "presence_penalty": 1.5,
+    "repetition_penalty": 1.0,
+}
+
+
+def test_vllm_sends_top_k_min_p_repetition_in_body_and_presence_penalty() -> None:
+    server = Server(lambda body: chat_response())
+    b = vllm_backend(server, extra_body={"chat_template_kwargs": {"enable_thinking": False}})
+    [res] = b.generate([req(seed=1, **QWEN_REC)])
+    [body] = server.bodies
+    assert body["temperature"] == 0.7 and body["top_p"] == 0.8 and body["presence_penalty"] == 1.5
+    assert body["top_k"] == 20 and body["min_p"] == 0.0 and body["repetition_penalty"] == 1.0
+    assert body["chat_template_kwargs"] == {"enable_thinking": False}
+    sent = res.extra["sent_params"]
+    assert sent["presence_penalty"] == 1.5
+    assert sent["extra_body"] == {
+        "chat_template_kwargs": {"enable_thinking": False},
+        "top_k": 20,
+        "min_p": 0.0,
+        "repetition_penalty": 1.0,
+    }
+    # min_p = 0.0 is a real value and is sent, not dropped as "unset".
+    assert "min_p" in body
+
+
+def test_unset_new_parameters_are_not_sent() -> None:
+    server = Server(lambda body: chat_response())
+    vllm_backend(server).generate([req()])
+    [body] = server.bodies
+    for name in ("top_k", "min_p", "presence_penalty", "repetition_penalty", "extra_body"):
+        assert name not in body
+
+
+def test_top_k_in_both_extra_body_and_request_is_refused() -> None:
+    server = Server(lambda body: chat_response())
+    b = vllm_backend(server, extra_body={"top_k": 20})
+    with pytest.raises(ValueError, match="set it in one place"):
+        b.build_kwargs(req(top_k=20))
+
+
+def test_vllm_only_parameters_refused_for_openai_api(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    b = OpenAICompatibleBackend(model="gpt-5.5", max_output_tokens=128_000)
+    with pytest.raises(ValueError, match="only on vLLM"):
+        b.build_kwargs(req(top_k=20))

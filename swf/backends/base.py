@@ -15,7 +15,7 @@ import time
 from collections.abc import Callable, Sequence
 from concurrent.futures import FIRST_EXCEPTION, ThreadPoolExecutor, wait
 from dataclasses import dataclass
-from typing import Protocol, runtime_checkable
+from typing import Any, Protocol, runtime_checkable
 
 from swf.types import ChatRequest, ChatResult
 
@@ -222,3 +222,25 @@ def run_concurrently(
     if errors:
         raise BatchGenerationError(completed, errors, not_run)
     return [completed[rid] for rid in ids]
+
+
+# Sampling parameters vLLM accepts in the request body but the OpenAI API does not have.
+VLLM_BODY_PARAMS = ("top_k", "min_p", "repetition_penalty")
+
+
+def vllm_extra_body(extra_body: dict[str, Any] | None, sampling: Any) -> dict[str, Any] | None:
+    """The request body extras actually sent: the configured extra_body plus every vLLM-only
+    sampling parameter that is set on `sampling` (a ChatRequest or a SamplingConfig).
+
+    Raises:
+        ValueError: If extra_body already sets one of those parameters (two sources of truth).
+    """
+    merged = dict(extra_body) if extra_body else {}
+    for name in VLLM_BODY_PARAMS:
+        value = getattr(sampling, name)
+        if value is None:
+            continue
+        if name in merged:
+            raise ValueError(f"{name} is set both in extra_body and in the sampling settings; set it in one place")
+        merged[name] = value
+    return merged or None

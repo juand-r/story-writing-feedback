@@ -263,3 +263,12 @@ def test_omitted_thinking_gives_none() -> None:
     [res] = backend(server).generate([req()])
     assert res.reasoning is None
     assert res.extra["n_thinking_blocks"] == 1
+
+
+def test_new_sampling_parameters_are_rejected() -> None:
+    server = Server(lambda body: sse_response(sse_events(["ok"])))
+    b = backend(server)
+    for bad in ({"top_k": 20}, {"min_p": 0.0}, {"presence_penalty": 1.5}, {"repetition_penalty": 1.0}):
+        with pytest.raises(ValueError, match="not supported"):
+            b.build_kwargs(req(**bad))
+    assert server.bodies == []

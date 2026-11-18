@@ -129,6 +129,13 @@ class AnthropicBackend:
             raise ValueError(
                 f"{req.request_id}: the Anthropic API rejects temperature/top_p; set both to None in the config"
             )
+        unsupported = [
+            name
+            for name in ("top_k", "min_p", "presence_penalty", "repetition_penalty")
+            if getattr(req, name) is not None
+        ]
+        if unsupported:
+            raise ValueError(f"{req.request_id}: not supported by this backend: {unsupported}; leave them unset")
         max_tokens = self.max_output_tokens if req.max_tokens is None else req.max_tokens
         if max_tokens > self.max_output_tokens:
             raise ValueError(

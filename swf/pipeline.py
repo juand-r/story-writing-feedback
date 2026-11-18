@@ -34,7 +34,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
-from swf.backends.base import BatchGenerationError
+from swf.backends.base import BatchGenerationError, vllm_extra_body
 from swf.data import DEFAULT_DATA_DIR, PARAGRAPH_SEP, TMAS_SPLITS, load_tmas
 from swf.donors import assign_donors, load_groups
 from swf.parse import (
@@ -126,6 +126,11 @@ class SamplingConfig:
     top_p: float | None = None
     seed: int | None = None  # base seed; each request gets request_seed(seed, request_id)
     max_tokens: int | None = None  # None = the model's full output limit
+    # Added 2026-11-18 (JD: Qwen3.8-27B uses Qwen's recommended thinking-off settings).
+    top_k: int | None = None
+    min_p: float | None = None
+    presence_penalty: float | None = None
+    repetition_penalty: float | None = None
 
 
 @dataclass(frozen=True)
@@ -170,7 +175,16 @@ _TOP_LEVEL_KEYS = {
     "donor_seed",
 }
 _OPTIONAL_TOP_LEVEL_KEYS = {"editors_see_author_note", "donor_groups_path"}
-_SAMPLING_KEYS = {"temperature", "top_p", "seed", "max_tokens"}
+_SAMPLING_KEYS = {
+    "temperature",
+    "top_p",
+    "seed",
+    "max_tokens",
+    "top_k",
+    "min_p",
+    "presence_penalty",
+    "repetition_penalty",
+}
 _BACKEND_KEYS = {"factory", "args"}
 _EDITOR_KEYS = {"model", "sampling", "backend"}
 
@@ -393,6 +407,10 @@ def _make_request(rid: str, prompt: Prompt, sampling: SamplingConfig) -> ChatReq
         top_p=sampling.top_p,
         seed=None if sampling.seed is None else request_seed(sampling.seed, rid),
         max_tokens=sampling.max_tokens,
+        top_k=sampling.top_k,
+        min_p=sampling.min_p,
+        presence_penalty=sampling.presence_penalty,
+        repetition_penalty=sampling.repetition_penalty,
     )
 
 
@@ -798,7 +816,7 @@ class FakeBackend:
                 completion_tokens=word_count(self._text(request)),
                 request=request,
                 backend="fake",
-                # What a real backend records: the sampling parameters it actually sent.
+                # What a real (OpenAI-compatible) backend records: the sampling parameters it sent.
                 extra={
                     "sent_params": {
                         k: v
@@ -806,6 +824,8 @@ class FakeBackend:
                             ("temperature", request.temperature),
                             ("top_p", request.top_p),
                             ("seed", request.seed),
+                            ("presence_penalty", request.presence_penalty),
+                            ("extra_body", vllm_extra_body(None, request)),
                         )
                         if v is not None
                     }
