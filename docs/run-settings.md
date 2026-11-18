@@ -13,6 +13,9 @@ Config files: `configs/canary/*.toml` (one per model). Model revisions:
 | GPT-5.5 (`gpt-5.5-2026-04-23`) | OpenAI API | API default (not sent) | API default (not sent) | API default (on) | `reasoning_effort = "medium"` |
 | Claude Opus 5.5 (`claude-opus-5-5`) | Anthropic API | API default (the API rejects any value) | API default | always on (cannot be switched off) | `effort = "medium"` |
 
+**Changed 2026-11-18 for Qwen3.8-27B (JD): Qwen's recommended thinking-off settings — see
+"Decision 2026-11-18" at the end of this file. The table above is the original decision.**
+
 The same settings apply to every stage (draft, author's note, editors,
 revisions). Temperature 1.2 and top-p 0.95 are the values Li et al. used for
 their OLMo continuations (Appendix B).
@@ -136,3 +139,48 @@ Follow-up the same day (Spark, `scripts/diag/tokenizer_*.py`): the newest releas
 uses the shipped file's rule, so it tokenizes all 19 prompts AND all 19 answers exactly like
 5.5.4. Only 5.8.0 differs (it applies the older Qwen2 rule). The 5.8.0 environment already has
 huggingface_hub 1.33.0, the newest that transformers 5.8.0 accepts (it requires < 2.0).
+
+## Decision 2026-11-18 — Qwen3.8-27B uses Qwen's recommended thinking-off settings (JD)
+
+JD, after the diagnosis above: "use the recommended settings for qwen". From now on, Qwen3.8-27B
+(as editor and as author) runs with the settings Qwen's model card recommends for thinking-off
+("Instruct (or non-thinking) mode", README "Best Practices"):
+
+| Setting | Before (2026-11-17) | Now |
+|---|---|---|
+| temperature | 1.2 | 0.7 |
+| top_p | 0.95 | 0.8 |
+| top_k | not set (off) | 20 |
+| min_p | not set (0) | 0.0 |
+| presence_penalty | not set (0) | 1.5 |
+| repetition_penalty | not set (1.0) | 1.0 |
+| thinking | off | off (unchanged) |
+
+Evidence (re-runs of the 16 prompts that produced word salad in canary v2; counts are answers
+whose prompt had no word salad already; full tables: `outputs/diag-qwen-degeneration/summary.md`):
+
+| Settings | Word salad |
+|---|---|
+| 1.2 / 0.95, 8 requests at once (as in the canary) | 13/130 |
+| 1.2 / 0.95, --enforce-eager | 11/130 |
+| 1.2 / 0.95, transformers 5.8.0 | 7/130 |
+| 0.7 / 0.8 / top-k 20 | 0/130 |
+| 0.7 / 0.8 / top-k 20 / presence penalty 1.5 (adopted) | 0/130 |
+
+At the adopted settings every one of the 90 letters had a parseable LETTER section (83/90 at
+1.2), and no answer contained Chinese, Cyrillic, Arabic, Thai, Korean or Japanese characters
+(Qwen warns a presence penalty can cause language mixing; 18/130 answers at 1.2 had such
+characters). Both recommended variants gave 0/130; we adopt the full recommendation including the
+presence penalty, as the model card states it.
+
+Consequences:
+- Qwen now differs from the other open models' settings; the settings are recorded per role in
+  every record (`sent_params`), and the analysis must report them per model.
+- Gemma-4-31B-it stays at 1.2 / 0.95 for now (0 word salad in canary v2). Llama-3.1-8B: decision
+  still open (held job 127379).
+- Still to do before the next run: put these settings in the configs (`top_k` and
+  `presence_penalty` are not yet in `SamplingConfig`; they go in the request body), extend the
+  checker to verify them, and re-run the canary for the parts Qwen writes.
+- Unexplained: two letters began with garbage from the very first token (canary v2: craft letter
+  for GPT's story 030; diagnosis: one re-run of the creativity letter for Gemma's story 030, at
+  1.2, 8 at once). Not seen at either recommended setting (0 of 320 answers). See the follow-up below if run.

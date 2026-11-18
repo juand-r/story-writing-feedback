@@ -62,7 +62,9 @@ model, because P0 (verbatim from Li et al.) contains only the story so far.
 
 The model being tested (the author) writes the draft and the author's note and does every
 revision. **All editor letters come from one fixed editor model, Qwen3.8-27B** (JD 2026-11-17),
-with the open-model settings (temperature 1.2, top-p 0.95, thinking off). For Qwen3.8-27B as
+with the open-model settings (temperature 1.2, top-p 0.95, thinking off); **changed 2026-11-18
+(JD): Qwen uses Qwen's recommended thinking-off settings (0.7, top-p 0.8, top-k 20, presence
+penalty 1.5), because at 1.2 about 10% of its answers turned into word salad** (`docs/run-settings.md`). For Qwen3.8-27B as
 author, author and editor are the same model. The first canary (canary-v1) used each author as
 its own editor; it is kept as a test of the infrastructure.
 
@@ -242,6 +244,8 @@ target.
 2. ~~Sampling settings~~ Decided by JD 2026-11-17: open models temperature 1.2,
    top-p 0.95, thinking OFF; GPT-5.5 and Opus 5.5 at API defaults with medium
    effort. Full table and implementation details: `docs/run-settings.md`.
+   Changed 2026-11-18 (JD): Qwen3.8-27B uses Qwen's recommended thinking-off settings
+   (temperature 0.7, top-p 0.8, top-k 20, presence penalty 1.5).
 3. ~~Thinking on or off~~ Decided by JD 2026-11-17: thinking OFF for the open
    models (Qwen3.8 and Gemma-4 via `chat_template_kwargs: {enable_thinking: false}`;
    Llama-3.1 has no thinking mode). May be tried on later. Claude Opus 5.5 cannot
