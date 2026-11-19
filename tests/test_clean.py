@@ -163,7 +163,7 @@ def test_impersonal_paragraph_about_the_letter_after_a_remark_is_removed():
     # Llama +note 006 R2x+note (read by hand 2026-11-19): remark, then a paragraph about the letter with
     # no "I", then another remark and a label; all four go.
     opening = [
-        "Given the editor's letter, it's clear the story has shifted. However, the editor's letter is about another story.",
+        "Given the editor's letter, the story has shifted. However, the editor's letter is about another story.",
         "The provided story is about Bobby's escape. The editor's letter appears to address a domestic noir story.",
         "To address the provided story, I'll make revisions based on the original draft and the editor's letter.",
         "Revised Part Two:",
