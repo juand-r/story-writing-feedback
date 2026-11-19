@@ -48,3 +48,4 @@ Check after a deploy (needs Playwright; the AI-Research-Index venv has it):
 - 2026-11-18 21:05 CST — redeploy. full-validation: Qwen 376 records (7 stories complete), Llama 264 (drafts, notes, 160 letters), Opus 104. Gemma and the Opus letter job started at about 20:43; no records saved yet.
 - 2026-11-18 23:18 CST — redeploy (commit 3e1df14). full-validation: all four authors, 52 stories each (Qwen, Opus, Gemma, Llama). Llama still shows its 4 cut-off revisions (006 R3x, 012 R5x, 030 R5x, 046 R5x); their retries are running (mll job 128295) and go into the next deploy.
 - 2026-11-18 23:20 CST — password changed to one JD chose (Railway variable BASIC_AUTH_PASS and the local login file; not in git). New password verified (200), old one refused (401).
+- 2026-11-18 23:21 CST — password changed again at JD's request (Railway variable and local login file). Verified: new password 200, previous one 401.
