@@ -73,3 +73,4 @@ Check after a deploy (needs Playwright; the AI-Research-Index venv has it):
 - 2026-11-19 08:35 CST — deploy with the flattening scores (Scores tab and story-page dropdowns; length correction: none). Browser smoke test passed on the live site, including the Scores tab.
 - 2026-11-19 08:44 CST — wording of step 5 on How it works changed at JD's request ("once without editor feedback", "once for each editor's letter about"); live.
 - 2026-11-19 08:52 CST — How it works and the run description now say plainly that R1, R5 and R5x are the same texts in both runs (JD); live.
+- 2026-11-19 09:01 CST — Overview and Stories open on full-validation-note by default (JD); live.
