@@ -132,7 +132,10 @@ def clean_story(text: str) -> Cleaned:
         removed_start.append(paragraphs.pop(0))
     if removed_start:
         for j, paragraph in enumerate(paragraphs[: min(MAX_PLANNING_PARAGRAPHS, len(paragraphs) - 1)]):
-            if NO_LETTERS.match(paragraph):
+            # The planning ends at a separator line or at a short label ("Here is the revised Part Two:";
+            # Gemma +note 045 R4x+note, found by hand 2026-11-19).
+            is_label = len(paragraph.split()) <= MAX_LABEL_WORDS and opens_with_remark(paragraph)
+            if NO_LETTERS.match(paragraph) or is_label:
                 removed_start.extend(paragraphs[: j + 1])
                 paragraphs = paragraphs[j + 1 :]
                 break

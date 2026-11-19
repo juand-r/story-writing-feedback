@@ -170,3 +170,15 @@ def test_impersonal_paragraph_about_the_letter_after_a_remark_is_removed():
     ]
     cleaned = clean_story("\n\n".join(opening) + "\n\n" + STORY)
     assert cleaned.text == STORY and cleaned.removed_start == opening
+
+
+def test_planning_that_ends_in_a_label_is_removed():
+    # Gemma +note 045 R4x+note (read by hand 2026-11-19): remark, first-person planning about the draft,
+    # then a label line, then the story.
+    opening = [
+        "The editor's letter provided is for an entirely different story, so the editor's suggestions are irrelevant.",
+        "However, looking at my own draft, I see that the pacing is a bit abrupt. I can refine the dialogue.",
+        "Here is the revised Part Two:",
+    ]
+    cleaned = clean_story("\n\n".join(opening) + "\n\n" + STORY)
+    assert cleaned.text == STORY and cleaned.removed_start == opening
