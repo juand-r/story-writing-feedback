@@ -177,7 +177,7 @@ function renderHow() {
       ${EDITORS.map(([, name, reads, does]) => `<tr><td><b>${esc(name)}</b></td><td>${esc(reads)}</td><td>${esc(does)}</td></tr>`).join("")}
     </table>
     <p class="meta">Every letter has the same parts: <i>My reading</i> (what the story is doing), <i>What to keep</i> (up to three passages to protect), and exactly four <i>Revisions</i> (where, what is not working yet, what the revision should achieve, never rewritten text). The author's-aims letter also has <i>Your aims and my reading</i>.</p>
-    <p class="meta"><b>Who sees the author's note.</b> In <b>full-validation</b> only the author's-aims editor sees it, as in the original design. In <b>full-validation-note</b> all four editors see it: the note is placed before the craft, creativity and meaning editors' own instructions, which are unchanged. The two runs share the drafts, notes, R1, the author's-aims letters and R5/R5x; their other letters and revisions differ (marked +note).</p>
+    <p class="meta"><b>Who sees the author's note.</b> In <b>full-validation</b> only the author's-aims editor sees it, as in the original design. In <b>full-validation-note</b> all four editors see it: the note is placed before the craft, creativity and meaning editors' own instructions, which are unchanged. R1, R5 and R5x are exactly the same texts in full-validation and full-validation-note: R1 uses no editor letter, and R5 and R5x use the author's-aims letter, which saw the author's note in both runs. Only R2–R4 and R2x–R4x differ between the two runs.</p>
   </div>
   <div class="card">
     <h3>Prompts</h3>

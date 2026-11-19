@@ -40,8 +40,8 @@ RUN_DESCRIPTIONS = {
     "full-validation": "Full run: the 52 Tell Me A Story validation stories, final settings and prompts "
     "(revision prompts end with the 'make real revisions' reminder). GPT-5.5 not yet run.",
     "full-validation-note": "Full run, condition '+note': as full-validation, but the craft, creativity and "
-    "meaning editors also see the author's note. Drafts, notes, R1, the author's-aims letters and R5/R5x are "
-    "the same texts as in full-validation; the other letters and revisions are new (stages marked +note).",
+    "meaning editors also see the author's note. R1, R5 and R5x are exactly the same texts as in full-validation; "
+    "only R2–R4 and R2x–R4x differ (marked +note).",
     "canary-v4": "Test run v4: 5 test stories; revision prompts ask for real revisions (no end reminder yet).",
     "canary-v3": "Test run v3: 5 test stories; Qwen editor at Qwen's recommended settings; original revision prompts.",
 }
