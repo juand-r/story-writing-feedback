@@ -263,8 +263,9 @@ function storyHTML(st) {
 
   const revRows = REV_ORDER.filter((k) => v.revisions[k]).map((k) => {
     const r = v.revisions[k];
-    const flags = (r.near_copy ? chip("near copy", "warn") : "") + (r.identical_to_draft ? chip("identical", "warn") : "") + (r.declined_to_revise ? chip("declined", "warn") : "") +
+    let flags = (r.near_copy ? chip("near copy", "warn") : "") + (r.identical_to_draft ? chip("identical", "warn") : "") + (r.declined_to_revise ? chip("declined", "warn") : "") +
       ((r.removed_start || []).length + (r.removed_end || []).length ? chip("remarks removed") : "") + (r.word_salad ? chip("word salad", "warn") : "");
+    if ((r.discarded_tries || []).length) flags += chip("rewritten: first try ran past the length limit", "warn");
     return `<tr class="clickable ${k === st.rev ? "selected" : ""}" data-rev="${k}"><td><b>${k}</b></td><td>${esc(r.condition)}</td><td class="kpi">${r.word_similarity_to_draft}</td><td class="kpi">×${r.length_vs_draft}</td><td>${flags}</td></tr>`;
   }).join("");
   const s6head = `<div class="card step author"><div class="stephead"><h3><span class="stepnum">5</span>Revisions ${chip("author", "author")}</h3><span class="meta">Click a row. Similarity: 1.0 = same words as the draft.</span></div>

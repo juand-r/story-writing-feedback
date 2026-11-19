@@ -103,10 +103,13 @@ def test_more_closing_remark_wordings_are_removed():
     # Llama full-validation 006 R2x, 008 R3x, 014 R3x, 045 R4x, 047 R3x (read by hand 2026-11-18).
     bullets = "1. Restored the narrator's voice.\n2. Cut the summary."
     tails = [
-        ["I made the following revisions:", "- I cut the summary.", "I believe these revisions better reflect the tone."],
+        ["I made the following revisions:", "- I cut the summary.", "I believe these revisions reflect the tone."],
         ["The revised version maintains a consistent first-person perspective throughout."],
-        ["I decided to revise the draft based on the editor's suggestions by:", bullets,
-         "I also made some minor changes to the tone and language."],
+        [
+            "I decided to revise the draft based on the editor's suggestions by:",
+            bullets,
+            "I also made some minor changes to the tone and language.",
+        ],
         ["In the revised version, I have maintained the core elements of the original draft. I have:", bullets],
         ["I decided to revise the draft to make it more concrete and specific, focusing on the characters."],
         # Llama 004 R5x and 021 R2x, found by scanning every cleaned ending (2026-11-18).

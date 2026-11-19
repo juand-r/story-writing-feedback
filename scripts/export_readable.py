@@ -28,6 +28,7 @@ from swf.pipeline import (  # noqa: E402
     STAGE_CONTINUATION,
     STAGE_SELF_REVISION,
     STATUS_OK,
+    attempt_of,
     is_degenerate_letter_record,
     load_config,
     stage_names,
@@ -114,7 +115,7 @@ def story_view(story, records: dict[str, dict], config, editor_stages, matched, 
         "revisions": {},
     }
     for lens, stage in editor_stages.items():
-        tries = sorted(by_stage.get(stage, []), key=lambda r: r["request_id"].count("|attempt="))
+        tries = sorted(by_stage.get(stage, []), key=lambda r: attempt_of(r["request_id"]))
         usable = next((r for r in tries if not is_degenerate_letter_record(r) and r["status"] == STATUS_OK), None)
         view["letters"][lens.value] = {
             "editor": LENS_DESCRIPTIONS[lens.value],
@@ -134,9 +135,19 @@ def story_view(story, records: dict[str, dict], config, editor_stages, matched, 
             (s, f"letter about a different story ({lens.value})", lens.value) for lens, s in mismatched.items()
         ]
     for stage, condition, lens in revision_stages:
-        for r in by_stage.get(stage, []):
-            letter_story = (r["donor_story_key"] or story.key) if lens else None
-            view["revisions"][stage] = revision_view(r, draft, condition, letter_story, lens)
+        # A revision cut off by the length limit is written again (2026-11-18, "|attempt=2"): show the
+        # first usable try, and list the cut-off ones.
+        tries = sorted(by_stage.get(stage, []), key=lambda r: attempt_of(r["request_id"]))
+        if not tries:
+            continue
+        shown = next((r for r in tries if r["status"] == STATUS_OK), tries[-1])
+        letter_story = (shown["donor_story_key"] or story.key) if lens else None
+        view["revisions"][stage] = revision_view(shown, draft, condition, letter_story, lens)
+        view["revisions"][stage]["discarded_tries"] = [
+            {"request_id": r["request_id"], "status": r["status"], "failure_reason": r["failure_reason"]}
+            for r in tries
+            if r is not shown
+        ]
     return view
 
 

@@ -35,7 +35,8 @@ REPO_URL = "https://github.com/juand-r/story-writing-feedback"
 COLUMNS = {
     "request_id": "Unique id: '<story_key>|<author model>|<stage>[|donor=<story_key>][|attempt=<n>]"
     "[|editor=<editor model>]' "
-    "(attempt=2, 3: a word-salad letter written again; the discarded try has status failed)",
+    "(attempt=2, 3: a word-salad letter written again, discarded try has status failed; or a revision "
+    "cut off by the length limit written again with a new seed, cut-off try has status truncated)",
     "story_key": "Tell Me A Story story: '<split>/<example_id>'",
     "stage": "P0 = draft (continuation); P1 = author's note; E_<lens> = editor; R1 = self-revision; "
     "R2-R5 = revision with the craft/creativity/hermeneutic/author-note letter about this story; "

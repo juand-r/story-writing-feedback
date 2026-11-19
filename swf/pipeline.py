@@ -101,6 +101,10 @@ DEGENERATE_LETTER = "degenerate letter (word salad)"
 ATTEMPT_PREFIX = "attempt="
 MAX_LETTER_ATTEMPTS = 3  # the first letter plus at most two replacements
 OUTCOME_REWRITTEN = "rewritten"  # summary outcome: a degenerate letter was replaced by a good one
+# A revision cut off by the length limit (a runaway that never stops: four Llama revisions in the full
+# run, about 24,000 words each) is written again with a new seed (JD 2026-11-18): "...|attempt=2". The
+# cut-off try stays in the store (status truncated). Same number of tries as for letters.
+MAX_REVISION_ATTEMPTS = 3
 PHASE_DRAFT, PHASE_EDIT, PHASE_REVISE = "draft", "edit", "revise"
 ALL_PHASES = (PHASE_DRAFT, PHASE_EDIT, PHASE_REVISE)
 
@@ -420,6 +424,14 @@ def request_id(
     if editor_model is not None:
         parts.append(EDITOR_PREFIX + editor_model)
     return ID_SEPARATOR.join(parts)
+
+
+def attempt_of(rid: str) -> int:
+    """The attempt number in a request id (1 when the id has no attempt part)."""
+    for part in rid.split(ID_SEPARATOR):
+        if part.startswith(ATTEMPT_PREFIX):
+            return int(part[len(ATTEMPT_PREFIX) :])
+    return 1
 
 
 def request_seed(base_seed: int, rid: str) -> int:
@@ -839,6 +851,35 @@ def run_pipeline(
                 request = _make_request(rid(story, stage, donor), prompt, sampling)
                 jobs.append(Job(request, stage, story.key, donor_story_key=donor, lens=lens, checks=checks))
     run_stage("revisions", jobs, backend, store, summary, run=run_revise)
+
+    def revision_attempt_job(job: Job, attempt: int) -> Job:
+        new_rid = request_id(job.story_key, model, job.stage, job.donor_story_key, attempt=attempt)
+        seed = None if sampling.seed is None else request_seed(sampling.seed, new_rid)
+        return replace(job, request=replace(job.request, request_id=new_rid, seed=seed))
+
+    for attempt in range(2, MAX_REVISION_ATTEMPTS + 1):
+        retries = []
+        for job in jobs:
+            previous = store.records.get(revision_attempt_job(job, attempt - 1).request.request_id)
+            if previous is not None and previous["status"] == STATUS_TRUNCATED:
+                retries.append(revision_attempt_job(job, attempt))
+        if not retries:
+            break
+        run_stage(f"revisions (attempt {attempt})", retries, backend, store, summary, run=run_revise)
+    for job in jobs:
+        tries = []  # stored attempts, in order, up to and including the first that was not cut off
+        for attempt in range(1, MAX_REVISION_ATTEMPTS + 1):
+            record = store.records.get(revision_attempt_job(job, attempt).request.request_id)
+            if record is None:
+                break
+            tries.append(record)
+            if record["status"] != STATUS_TRUNCATED:
+                break
+        if tries and tries[-1]["status"] == STATUS_OK:
+            # Only once a usable revision exists do the cut-off tries stop counting as problems.
+            for discarded in tries[:-1]:
+                summary.resolve(job.stage, discarded["status"], discarded["request_id"])
+                summary.add(job.stage, OUTCOME_REWRITTEN)  # counted, not a problem
     return summary
 
 

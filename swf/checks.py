@@ -7,7 +7,9 @@ Hard checks:
   * every expected story has a record for every stage (P0, P1, four editors, R1, R2–R5,
     R2x–R5x), except revisions skipped because their letter failed to parse (listed);
   * no truncated records and no failures other than letter parsing; letter-parse failures
-    are allowed up to MAX_LETTER_PARSE_FAILURE_SHARE of letters (red-team brief), each listed;
+    are allowed up to MAX_LETTER_PARSE_FAILURE_SHARE of letters (red-team brief), each listed. A
+    revision cut off by the length limit and written again with a new seed (2026-11-18; "|attempt=N")
+    is fine when a later try is ok;
   * the settings sent match the config: temperature, top_p, the per-request seed, effort,
     the thinking switch, and the full output limit for API models;
   * open models: the vLLM server's context length is the expected one, and no thinking text;
@@ -51,6 +53,7 @@ from swf.pipeline import (
     STAGE_CONTINUATION,
     STAGE_SELF_REVISION,
     STATUS_OK,
+    STATUS_TRUNCATED,
     PipelineConfig,
     SamplingConfig,
     is_degenerate_letter_record,
@@ -271,6 +274,19 @@ def check_store(
             unreplaced_salad.append(group[-1])
     if discarded_ids:
         lines.append(f"word-salad letters discarded and rewritten: {sorted(discarded_ids)}")
+    # Revisions: since 2026-11-18 a revision cut off by the length limit is written again
+    # ("|attempt=2", "|attempt=3"); a cut-off try is fine when a later try of the same revision is ok.
+    revision_groups: dict[tuple[str, str, str | None], list[dict]] = defaultdict(list)
+    for r in records:
+        if r["stage"].startswith("R"):
+            revision_groups[(r["story_key"], r["stage"], r["donor_story_key"])].append(r)
+    rewritten_revisions: set[str] = set()
+    for group in revision_groups.values():
+        if any(r["status"] == STATUS_OK for r in group):
+            rewritten_revisions |= {r["request_id"] for r in group if r["status"] == STATUS_TRUNCATED}
+    if rewritten_revisions:
+        lines.append(f"revisions cut off and written again: {sorted(rewritten_revisions)}")
+    discarded_ids |= rewritten_revisions
     # A letter that failed to parse when stored but parses with the current parser is recovered
     # (the pipeline uses it too, see run_pipeline); only letters that still fail count.
     parse_failures, recovered = [], []

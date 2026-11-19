@@ -463,3 +463,15 @@ removal piece is actually working correctly (i.e., you should validate it by han
   human-written texts (every Part One and Part Two) removed nothing after one more fix (a human
   Part Two opens "Of course, that's where I found myself", which the first rule would have cut).
   `tests/test_clean.py` pins these cases. The full run's removals will be read the same way.
+
+## 2026-11-18 23:14 CST — Revisions cut off by the length limit are written again (JD)
+
+Four Llama-3.1-8B revisions in the full run never stopped (about 24,000 words each, until the 32k
+context was full; `docs/observations.md`). Asked whether to regenerate them, and whether with a new
+seed, JD answered "yes on both". The pipeline now writes a cut-off revision again as attempt 2 (then 3,
+the same number of tries as for word-salad letters), with the same prompt and a new seed derived from
+the new request id (`...|attempt=2`). The cut-off try stays in the store with status `truncated`.
+The checker accepts a cut-off try when a later try of the same revision is ok, the readable export and
+the review website show the usable try, and the website flags the revision as rewritten. Tests:
+`tests/test_revision_retry.py`. Applied by rerunning the Llama full-run job; only the 4 retries are
+sent.
