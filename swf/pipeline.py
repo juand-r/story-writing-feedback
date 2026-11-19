@@ -96,6 +96,7 @@ OUTCOME_DEFERRED = "deferred"  # summary outcome: the job belongs to a phase not
 # JD 2026-11-18: an editor letter that turns into word salad is discarded and written again.
 # The discarded answer stays in the store (status failed, reason DEGENERATE_LETTER); the new try
 # has its own request id ("...|attempt=2|editor=...") and therefore its own seed.
+SAVE_EVERY = 32  # requests per generate call; results are appended to the store after each call
 DEGENERATE_LETTER = "degenerate letter (word salad)"
 ATTEMPT_PREFIX = "attempt="
 MAX_LETTER_ATTEMPTS = 3  # the first letter plus at most two replacements
@@ -546,22 +547,26 @@ def run_stage(
     if pending:
         if backend is None:
             raise ValueError(f"{stage_name}: jobs to run but no backend")
-        requests = [job.request for job in pending]
-        try:
-            results = backend.generate(requests)
-        except BatchGenerationError as error:
-            # Save the requests that did finish, so a rerun does not pay for them again; then stop.
-            for job in pending:
-                completed = error.completed.get(job.request.request_id)
-                if completed is not None:
-                    _check_result(stage_name, job, completed)
-                    store.append(_build_record(job, completed))
-            raise
-        if len(results) != len(requests):
-            raise ValueError(f"{stage_name}: backend returned {len(results)} results for {len(requests)} requests")
-        for job, result in zip(pending, results, strict=True):
-            _check_result(stage_name, job, result)
-            store.append(_build_record(job, result))
+        # Send and save in chunks (2026-11-18, full run): a job that hits its time limit loses at
+        # most one chunk, and partial results can be uploaded while the stage is still running.
+        for start in range(0, len(pending), SAVE_EVERY):
+            chunk = pending[start : start + SAVE_EVERY]
+            requests = [job.request for job in chunk]
+            try:
+                results = backend.generate(requests)
+            except BatchGenerationError as error:
+                # Save the requests that did finish, so a rerun does not pay for them again; then stop.
+                for job in chunk:
+                    completed = error.completed.get(job.request.request_id)
+                    if completed is not None:
+                        _check_result(stage_name, job, completed)
+                        store.append(_build_record(job, completed))
+                raise
+            if len(results) != len(requests):
+                raise ValueError(f"{stage_name}: backend returned {len(results)} results for {len(requests)} requests")
+            for job, result in zip(chunk, results, strict=True):
+                _check_result(stage_name, job, result)
+                store.append(_build_record(job, result))
     pending_ids = {job.request.request_id for job in pending}
     records = {
         job.request.request_id: store.records[job.request.request_id]

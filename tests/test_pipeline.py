@@ -528,3 +528,23 @@ def test_config_reads_new_sampling_keys_and_old_records_still_match(tmp_path, st
     old_config.store_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     summary = run_pipeline(stories[:2], FakeBackend(MODEL), old_config)
     assert summary is not None  # no "differs from the one built now" error
+
+
+def test_results_are_saved_in_chunks(tmp_path, stories, monkeypatch):
+    """SAVE_EVERY (2026-11-18): each generate call gets at most SAVE_EVERY requests, and a crash in a
+    later chunk keeps every earlier chunk's results in the store."""
+    import swf.pipeline as pipeline_module
+
+    monkeypatch.setattr(pipeline_module, "SAVE_EVERY", 4)
+    config = make_config(tmp_path)
+    backend = FakeBackend(MODEL)
+    run_pipeline(stories, backend, config)
+    assert max(len(batch) for batch in backend.calls) <= 4
+    assert len(read_store(config.store_path)) == len(stories) * STAGES_PER_STORY_WITH_MISMATCHED
+
+    crashing = FakeBackend(MODEL, crash_on_stage="R5x")  # first appears in the third revision chunk
+    config2 = make_config(tmp_path / "second")
+    with pytest.raises(RuntimeError):
+        run_pipeline(stories, crashing, config2)
+    stored = read_store(config2.store_path)
+    assert any(r["stage"] == "R1" for r in stored)  # chunks before the crash were saved
