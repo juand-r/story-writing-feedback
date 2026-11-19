@@ -85,3 +85,18 @@ the sentence; settings as configured) and Qwen still returned the draft characte
 In P3/P4 the instructions come first and ~1,600 words of story, draft and note (or letter) follow;
 whether moving the instruction after the draft would change this is untested. Matched-letter
 revisions are unaffected for every author. Llama's remark openings: 24 of 45 revisions (v3: 19).
+
+## 2026-11-18 — Llama's revisions keep large blocks of the draft (JD, story 040)
+
+JD noticed that Llama's revisions of story 040 look alike: all nine (canary v4) open with the
+draft's first sentence ("Medusa's gaze lingered on the cityscape as she pondered the words of her
+sisters…"), and four keep the first 183–524 words of the 643-word draft word for word, then change
+or extend the ending (R4x keeps 524 words and adds about 470). 35–80% of each revision's sentences
+are copied verbatim from the draft. Word similarity to the draft (0.51–0.88) understates this,
+because long unchanged stretches sit next to rewritten ones.
+
+Across all 5 stories (canary v4, 45 revisions each), median share of a revision's sentences copied
+verbatim from the draft: Qwen 0.92, Gemma 0.73, Llama 0.59, Opus 0.23, GPT-5.5 0.20. Revisions that
+keep at least the first 30% of the draft word for word: Qwen 19, Gemma 16, Llama 7, GPT-5.5 3, Opus 0.
+(Computed with sentences of 4+ words split at . ! ? and closing quotes; a remark line at the start is
+skipped.) Implication: report how much of each revision is new text, not only whether it is a copy.
