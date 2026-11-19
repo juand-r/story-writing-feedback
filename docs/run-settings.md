@@ -475,3 +475,26 @@ The checker accepts a cut-off try when a later try of the same revision is ok, t
 the review website show the usable try, and the website flags the revision as rewritten. Tests:
 `tests/test_revision_retry.py`. Applied by rerunning the Llama full-run job; only the 4 retries are
 sent.
+
+## 2026-11-18 23:46 CST — Condition "+note": every editor sees the author's note (JD)
+
+JD asked (2026-11-18) to also run the condition where the craft, creativity and meaning editors see the
+author's note, not only the author's-aims editor (the design option in `docs/data-decisions.md`,
+2026-11-17; the full run had it off). Run name **full-validation-note**, authors Qwen3.8-27B, Gemma-4-31B,
+Llama-3.1-8B and Opus 5.5 (not GPT-5.5).
+
+- **Configs:** `configs/full-validation-note/`, identical to `configs/full-validation/` except
+  `editors_see_author_note = true` and their own stores.
+- **Shared texts:** `scripts/seed_note_store.py` copied P0, P1, R1, E_author_note, R5 and R5x (every
+  try) from the full run into the new stores (312 records each; Llama 315 with its 3 cut-off R5x tries).
+  These stages do not depend on the three editors, keep their request ids, prompts and seeds, and are
+  reused, so both conditions are compared on the same drafts. `scripts/dry_run.py` confirms that a run
+  sends exactly 468 requests per author (E_craft/creativity/hermeneutic+note and R2–R4(+x)+note, 52 each).
+- **Prompt:** the three editors get the opening of P2.4 ("The author of Part Two has sent this note with
+  the draft:" and the note) before their own, unchanged, instructions. A red-team review found the +note
+  prompt identical to the no-note prompt apart from that block (PASS; its fixes: copy-rate grouping of
+  +note stages, and dataset descriptions that say which rows are copied).
+- **Jobs:** `RUN=full-validation-note scripts/run/submit_mll.sh qwen|gemma|llama` (uploads the seeded
+  store), `RUN=full-validation-note API_AUTHORS=opus-5.5 scripts/run/submit_mll.sh edit-api`, then after
+  that job completes `RUN=full-validation-note scripts/run/run_api.sh opus revise <job>` (with
+  `scripts/with_api_keys.py`). Harvest as for the full run, with RUN=full-validation-note.

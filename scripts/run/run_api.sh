@@ -44,6 +44,8 @@ case "${2:-}" in
       grep -m3 "were present in the request but ignored" "logs/vllm_mll_pair_${JOB}_editor.log" >&2
       echo "FATAL: the editor server ignored request fields" >&2; exit 1
     fi
+    NOTE="Run $RUN: author $NAME (API defaults, medium effort); letters by Qwen3.8-27B at Qwen's recommended thinking-off settings; revision prompts as adopted 2026-11-18 (end-of-prompt reminder)."
+    [[ $RUN == *-note ]] && NOTE="$NOTE Condition +note: the craft, creativity and meaning editors also saw the author's note. 312 of the 780 rows per author (P0, P1, R1, E_author_note, R5, R5x, with every try) are copied unchanged from the full-validation run (same drafts); only the +note stages are new."
     set +e
     .venv/bin/python -m swf.pipeline --config "$CONFIG" --story-keys "$STORIES" --phases revise 2>&1 \
       | tee "logs/${RUN}_revise_$NAME.log"
@@ -60,7 +62,7 @@ case "${2:-}" in
       --dataset "story-writing-feedback-$RUN-$NAME" --config-file "$CONFIG" \
       --job-id "spark+mll:$JOB" --cluster "spark (author) + mll (editor)" --status "${STATUS:-partial}" \
       --server-args-file "$ARGS_FILE" "${EXTRAS[@]}" \
-      --description-note "Run $RUN: author $NAME (API defaults, medium effort); letters by Qwen3.8-27B at Qwen's recommended thinking-off settings; revision prompts as adopted 2026-11-18 (end-of-prompt reminder)."
+      --description-note "$NOTE"
     UPLOAD_STATUS=$?
     set -e
     echo "pipeline exit $PIPELINE_STATUS, check exit $CHECK_STATUS, measures exit $MEASURE_STATUS, upload exit $UPLOAD_STATUS"

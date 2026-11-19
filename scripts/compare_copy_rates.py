@@ -10,6 +10,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from swf.checks import similarity  # noqa: E402
+from swf.pipeline import SEES_NOTE_SUFFIX  # noqa: E402
 
 AUTHORS = ["qwen3.8-27b", "gemma-4-31b", "opus-5.5", "llama-3.1-8b", "gpt-5.5"]
 NEAR_COPY = 0.95
@@ -22,7 +23,8 @@ def rates(store: Path) -> dict[str, str]:
     for r in records:
         if not r["stage"].startswith("R") or r["status"] != "ok":
             continue
-        group = "R1" if r["stage"] == "R1" else ("mismatched" if r["stage"].endswith("x") else "matched")
+        base = r["stage"].removesuffix(SEES_NOTE_SUFFIX)  # "+note" condition (2026-11-18): R2x+note is mismatched
+        group = "R1" if base == "R1" else ("mismatched" if base.endswith("x") else "matched")
         text, draft = r["result"]["text"], drafts[r["story_key"]]
         groups[group].append(
             (similarity(draft, text), text.strip() == draft.strip(), bool(r["checks"].get("declined")))

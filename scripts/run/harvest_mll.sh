@@ -20,6 +20,7 @@ grep -E "^(vllm_env=|editor model=|author model=|max_model_len=|(editor|author) 
 grep -q -- "--generation-config vllm" "$ARGS_FILE" || { echo "FATAL: server did not run with --generation-config vllm" >&2; exit 1; }
 grep -E "pipeline (command )?exit" "logs/vllm_mll_pair_$JOB.log" || echo "WARNING: no pipeline exit line in the job log"
 NOTE="Run $RUN: author $NAME at its adopted settings; letters by Qwen3.8-27B at Qwen's recommended thinking-off settings (0.7 / 0.8 / top-k 20 / presence penalty 1.5); revision prompts as adopted 2026-11-18 (end-of-prompt reminder)."
+[[ $RUN == *-note ]] && NOTE="$NOTE Condition +note: the craft, creativity and meaning editors also saw the author's note. 312 of the 780 rows per author (P0, P1, R1, E_author_note, R5, R5x, with every try) are copied unchanged from the full-validation run (same drafts); only the +note stages are new."
 # vLLM logs (and otherwise ignores) request fields it does not know; that would silently drop a setting.
 IGNORED_STATUS=0
 for side in editor author; do
