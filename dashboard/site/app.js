@@ -267,7 +267,7 @@ async function renderStories(parts, params) {
   const main = document.getElementById("main");
   const keys = revKeys(v);
   const rev = params.get("rev") && v.revisions[params.get("rev")] ? params.get("rev") : (keys.find((k) => baseStage(k) === "R2") || keys[0] || "R2");
-  const view = params.get("view") || "story";
+  const view = params.get("view") || "diff"; // JD 2026-11-19: "Changes vs draft" first
   const lens = params.get("letter") || "craft";
   const state = { run, author, story, v, rev, view, lens, filter, prompts };
   main.innerHTML = storyHTML(state);
