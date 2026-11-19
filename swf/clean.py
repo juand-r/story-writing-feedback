@@ -21,7 +21,8 @@ never all of them):
 - End: within the last four paragraphs, find the first that opens like a closing remark ("In this
   revised version", "I made the following", "These revisions", "The editor's letter suggests ...",
   a moral such as "The story of X is one of hope ...") or talks about the task as above; remove it
-  and everything after it if everything after it is also a remark or a bullet list.
+  and everything after it if everything after it is also a remark or a bullet list; a separator line
+  ("---") just before it goes too (Opus full-validation 028 R2x, 030 R4x; found by hand 2026-11-18).
 A paragraph whose first line is a label but which continues with story text keeps its story text.
 """
 
@@ -126,6 +127,8 @@ def clean_story(text: str) -> Cleaned:
     for i in range(start_of_tail, len(paragraphs)):
         starts_closing = _is_closing_remark(paragraphs[i]) or _is_task_remark(paragraphs[i])
         if starts_closing and all(_is_closing_material(p) for p in paragraphs[i + 1 :]):
+            while i > 1 and NO_LETTERS.match(paragraphs[i - 1]):  # a separator line before the closing block
+                i -= 1
             removed_end = paragraphs[i:]
             paragraphs = paragraphs[:i]
             break

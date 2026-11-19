@@ -78,3 +78,10 @@ def test_story_scene_before_a_separator_is_kept():
     text = "Revised Part Two:\n\n" + STORY + "\n\n***\n\n" + STORY
     cleaned = clean_story(text)
     assert cleaned.removed_start == ["Revised Part Two:"] and cleaned.text == STORY + "\n\n***\n\n" + STORY
+
+
+def test_separator_before_a_closing_note_is_removed():
+    # Opus full-validation example_028 R2x and 030 R4x (read by hand 2026-11-18): "---" then an author's note.
+    note = "*Author's note: The editor's letter describes a different story, so I set its suggestions aside.*"
+    cleaned = clean_story(STORY + "\n\n---\n\n" + note)
+    assert cleaned.text == STORY and cleaned.removed_end == ["---", note]
