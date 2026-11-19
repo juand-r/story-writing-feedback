@@ -137,3 +137,17 @@ def test_closing_block_longer_than_the_tail_window_is_removed():
     ]
     cleaned = clean_story(STORY + "\n\n" + "\n\n".join(tail))
     assert cleaned.text == STORY and cleaned.removed_end == tail
+
+
+def test_bullet_list_after_an_opening_note_is_removed():
+    # Opus +note 024 R3x+note and 026 R3x+note (read by hand 2026-11-19): note, list of changes, "---", story.
+    note = "*A note before the revision: the editor's letter seems to belong to a different story, so I set it aside.*"
+    bullets = "- *I cut places where the story explains too much.*\n- *I added friction to the reconciliation.*"
+    cleaned = clean_story(note + "\n\n" + bullets + "\n\n---\n\n" + STORY)
+    assert cleaned.text == STORY and cleaned.removed_start == [note, bullets, "---"]
+
+
+def test_story_that_opens_with_a_list_keeps_it():
+    # A list at the very start with no remark before it is story text (e.g. a character's to-do list).
+    story = "- milk\n- eggs\n- courage\n\n" + STORY
+    assert not clean_story(story).changed

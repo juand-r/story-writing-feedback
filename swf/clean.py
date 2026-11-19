@@ -119,7 +119,10 @@ def clean_story(text: str) -> Cleaned:
         removed_start.append(first_lines[0].strip())
         paragraphs[0] = first_lines[1].strip()
     while len(paragraphs) > 1 and (
-        _is_task_remark(paragraphs[0]) or (removed_start and NO_LETTERS.match(paragraphs[0]))
+        _is_task_remark(paragraphs[0])
+        # After a removed remark: a separator line, or the list of changes that goes with the remark
+        # (Opus +note 024 R3x+note, 026 R3x+note; found by hand 2026-11-19).
+        or (removed_start and (NO_LETTERS.match(paragraphs[0]) or _is_bullet_list(paragraphs[0])))
     ):
         removed_start.append(paragraphs.pop(0))
     if removed_start:
