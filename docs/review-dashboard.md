@@ -23,6 +23,23 @@ Then push it to my railway."
   response), changes against the draft, or side by side with the draft; the letter the author was
   given is shown with it (for R2x–R5x, the letter about the other story).
 
+## Flattening scores (added 2026-11-19, JD's request)
+
+- **Story pages:** each draft and revision has a "Flattening scores" dropdown: that text's per-text
+  measures next to the draft, the human ending, and the author's mean for the same condition.
+- **Scores tab:** one panel per author; x = condition (draft, R1, R2–R5, R2x–R5x), y = the chosen
+  measure; mean ± 2 standard errors per run (blue circle = no note, orange square = +note, green
+  triangle = test run v4), the human endings as a dashed line, optional per-story dots; the style
+  measures (one number per condition) are plain dots. Controls for measure, runs, authors and
+  conditions; the same numbers as a table below. The URL keeps the selection, so a view can be shared.
+- **Data:** `scripts/build_dashboard_scores.py` reads `outputs/<run>/measures/<author>/per_text.csv` and
+  `per_condition.csv` (written by `scripts/measure_run.py`) and writes `dashboard/site/data/scores/`.
+  `scripts/deploy_dashboard.sh` runs it after the story data.
+- **Length correction:** not decided (docs/metrics-decisions.md item 8), so the scores are shown as
+  measured and the site says "Length correction: none". To change it: implement the method in
+  `apply_length_correction` in `scripts/build_dashboard_scores.py` (or in `measure_run.py` and rerun
+  it), add its name to `LENGTH_CORRECTIONS`, then `LENGTH_CORRECTION=<name> bash scripts/deploy_dashboard.sh`.
+
 ## How to refresh or redeploy
 
     bash scripts/deploy_dashboard.sh          # rebuilds dashboard/site/data from outputs/, then railway up
@@ -53,3 +70,4 @@ Check after a deploy (needs Playwright; the AI-Research-Index venv has it):
 - 2026-11-19 01:22 CST — redeploy: full run final for all four authors (Llama with its 4 retries); +note partial (Qwen 500 records, 5 stories complete; Llama 411).
 - 2026-11-19 04:07 CST — final deploy for both runs (commit 25c8dda): full-validation and full-validation-note, 4 authors x 52 complete stories each, scores from the final cleaner. Browser smoke test passed on the live site for both runs (full-validation-note Llama 006, full-validation Opus 024).
 - 2026-11-19 04:49 CST — final deploy after the validator's three Llama fixes (commit 3b851a4); Llama re-scored in both runs.
+- 2026-11-19 08:35 CST — deploy with the flattening scores (Scores tab and story-page dropdowns; length correction: none). Browser smoke test passed on the live site, including the Scores tab.
