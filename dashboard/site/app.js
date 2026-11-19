@@ -1,0 +1,337 @@
+// Story-writing feedback review dashboard. Plain JS, no build step.
+// Routes: #/how  #/overview/<run>  #/stories/<run>/<author>/<storyKey>?rev=<stage>&view=<mode>&letter=<lens>
+"use strict";
+
+const app = document.getElementById("app");
+let INDEX = null;
+const cache = new Map();
+
+const LENS_LABEL = {
+  craft: "Craft editor",
+  creativity: "Creativity editor",
+  hermeneutic: "Meaning editor",
+  author_note: "Author's-aims editor",
+};
+const LENS_ORDER = ["craft", "creativity", "hermeneutic", "author_note"];
+const REV_ORDER = ["R1", "R2", "R3", "R4", "R5", "R2x", "R3x", "R4x", "R5x"];
+const LENS_OF_STAGE = { R2: "craft", R3: "creativity", R4: "hermeneutic", R5: "author_note" };
+
+// ---------------------------------------------------------------- helpers
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const chip = (text, cls = "") => `<span class="chip ${cls}">${esc(text)}</span>`;
+const words = (s) => (s || "").split(/\s+/).filter(Boolean).length;
+const shortModel = (m) => (m || "").replace(/^.*\//, "");
+const pct = (a, b) => (b ? `${a}/${b}` : "–");
+
+async function getJSON(path) {
+  if (!cache.has(path)) cache.set(path, fetch("data/" + path).then((r) => { if (!r.ok) throw new Error(path + ": " + r.status); return r.json(); }));
+  return cache.get(path);
+}
+
+function parseHash() {
+  const [path, query] = location.hash.replace(/^#\/?/, "").split("?");
+  const parts = path.split("/").map(decodeURIComponent);
+  const params = new URLSearchParams(query || "");
+  return { parts, params };
+}
+function go(parts, params = {}) {
+  const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v != null && v !== "")).toString();
+  location.hash = "#/" + parts.map(encodeURIComponent).join("/") + (q ? "?" + q : "");
+}
+function setActiveTab(tab) {
+  document.querySelectorAll(".topbar nav a").forEach((a) => a.classList.toggle("active", a.dataset.tab === tab));
+}
+
+// Changes between two texts, readable even after heavy rewriting: compare sentence by sentence
+// (longest common subsequence); unchanged sentences stay plain; a removed sentence that has a close
+// counterpart among the new ones is shown with word-level changes inside it, otherwise the removed
+// sentences are struck and the new ones highlighted as whole blocks.
+function lcsPairs(a, b, eq) {
+  const n = a.length, m = b.length, dp = new Uint32Array((n + 1) * (m + 1));
+  for (let i = n - 1; i >= 0; i--)
+    for (let j = m - 1; j >= 0; j--)
+      dp[i * (m + 1) + j] = eq(a[i], b[j]) ? dp[(i + 1) * (m + 1) + j + 1] + 1 : Math.max(dp[(i + 1) * (m + 1) + j], dp[i * (m + 1) + j + 1]);
+  const ops = []; let i = 0, j = 0;
+  while (i < n && j < m) {
+    if (eq(a[i], b[j])) { ops.push(["=", a[i], b[j]]); i++; j++; }
+    else if (dp[(i + 1) * (m + 1) + j] >= dp[i * (m + 1) + j + 1]) ops.push(["-", a[i++], null]);
+    else ops.push(["+", null, b[j++]]);
+  }
+  while (i < n) ops.push(["-", a[i++], null]);
+  while (j < m) ops.push(["+", null, b[j++]]);
+  return ops;
+}
+function wordDiff(a, b) {
+  const ta = a.split(/(\s+)/), tb = b.split(/(\s+)/);
+  if ((ta.length + 1) * (tb.length + 1) > 4e6) return `<del>${esc(a)}</del><ins>${esc(b)}</ins>`;
+  let out = "", dels = "", inss = "";
+  const flush = () => { if (dels) out += `<del>${esc(dels)}</del>`; if (inss) out += `<ins>${esc(inss)}</ins>`; dels = inss = ""; };
+  for (const [op, x, y] of lcsPairs(ta, tb, (p, q) => p === q)) {
+    if (op === "=") { flush(); out += esc(x); } else if (op === "-") dels += x; else inss += y;
+  }
+  flush();
+  return out;
+}
+function sentences(text) {
+  // keep paragraph breaks as their own tokens
+  return text.split(/(\n\s*\n)/).flatMap((part) => /^\n\s*\n$/.test(part) ? [part] : part.split(/(?<=[.!?…]["”’)]?)\s+/).filter(Boolean).map((s, i, arr) => i < arr.length - 1 ? s + " " : s));
+}
+function overlap(a, b) {
+  const wa = new Set(a.toLowerCase().match(/[a-z']+/g) || []), wb = new Set(b.toLowerCase().match(/[a-z']+/g) || []);
+  let shared = 0; wa.forEach((w) => { if (wb.has(w)) shared++; });
+  return shared / Math.max(1, Math.max(wa.size, wb.size));
+}
+function diffHTML(a, b) {
+  const sa = sentences(a), sb = sentences(b);
+  if ((sa.length + 1) * (sb.length + 1) > 4e6) return `<p class="muted">Texts too long to compare in the browser.</p>`;
+  const ops = lcsPairs(sa, sb, (p, q) => p.trim() === q.trim());
+  let out = "", dels = [], inss = [];
+  const flush = () => {
+    const usedIns = new Set();
+    for (const d of dels) {
+      let best = -1, bestScore = 0.5;
+      inss.forEach((x, k) => { if (!usedIns.has(k)) { const sc = overlap(d, x); if (sc > bestScore) { best = k; bestScore = sc; } } });
+      if (best >= 0) { usedIns.add(best); out += wordDiff(d, inss[best]); }
+      else out += `<del>${esc(d)}</del>`;
+    }
+    inss.forEach((x, k) => { if (!usedIns.has(k)) out += `<ins>${esc(x)}</ins>`; });
+    dels = []; inss = [];
+  };
+  for (const [op, x, y] of ops) {
+    if (op === "=") { flush(); out += esc(y); } else if (op === "-") dels.push(x); else inss.push(y);
+  }
+  flush();
+  return out;
+}
+
+function settingsLine(step) {
+  if (!step || !step.settings_sent) return "";
+  const s = step.settings_sent, parts = [];
+  for (const k of ["temperature", "top_p", "presence_penalty", "reasoning_effort"]) if (s[k] != null) parts.push(`${k} ${s[k]}`);
+  if (s.output_config && s.output_config.effort) parts.push(`effort ${s.output_config.effort}`);
+  const eb = s.extra_body || {};
+  if (eb.top_k != null) parts.push(`top_k ${eb.top_k}`);
+  if (eb.chat_template_kwargs && eb.chat_template_kwargs.enable_thinking === false) parts.push("thinking off");
+  return parts.length ? parts.join(" · ") : "API defaults";
+}
+function metaLine(step, extra = "") {
+  if (!step) return "";
+  return `<div class="meta">${esc(shortModel(step.written_by))} · ${esc(settingsLine(step))}${step.output_tokens ? ` · ${step.output_tokens} output tokens` : ""}${extra ? " · " + extra : ""}</div>`;
+}
+
+// ---------------------------------------------------------------- pages
+function renderHow() {
+  setActiveTab("how");
+  app.innerHTML = `<div class="page">
+  <h1>How the experiment works</h1>
+  <p>Can an editor's letter help a language model revise a story so that it is less <em>flattened</em>
+  (less predictable in theme, emotion and style; Li et al., 2026)? Each story goes through the same pipeline, for each author model.</p>
+  <div class="flow">
+    <div class="box human"><b>1 · Human Part One</b>The first ~40% of a human story from <i>Tell Me A Story</i>, cut at a paragraph or sentence break.</div>
+    <div class="arrow">→</div>
+    <div class="box author"><b>2 · Draft (Part Two)</b>The <b>author model</b> continues the story to its end, about as long as the human ending.</div>
+    <div class="arrow">→</div>
+    <div class="box author"><b>3 · Author's note</b>The author describes what it was trying to do, for the editor.</div>
+    <div class="arrow">→</div>
+    <div class="box editor"><b>4 · Four editor letters</b>One fixed <b>editor model</b> (Qwen3.8-27B) reads the story through four lenses: craft, creativity, meaning, and the author's aims (only this editor sees the note). The author sees only the LETTER part, not the editor's private notes.</div>
+    <div class="arrow">→</div>
+    <div class="box author"><b>5 · Nine revisions</b>The same author revises its draft: once alone (R1), once per letter about <i>this</i> story (R2–R5), and once per letter about a <i>different</i> story (R2x–R5x, the control).</div>
+  </div>
+  <div class="card tablewrap">
+    <h3>The revision conditions</h3>
+    <table>
+      <tr><th>Stage</th><th>What the author gets</th><th>Why</th></tr>
+      <tr><td>R1</td><td>Its own draft and its own note, no letter</td><td>Baseline: self-revision</td></tr>
+      <tr><td>R2 / R3 / R4 / R5</td><td>The craft / creativity / meaning / author's-aims letter about this story</td><td>Does feedback help?</td></tr>
+      <tr><td>R2x – R5x</td><td>The same kind of letter, but written about a different story (from a different prompt group)</td><td>Control: does the <i>content</i> of the letter matter, or only getting one?</td></tr>
+    </table>
+    <p class="meta">The human Part Two is the reference the model texts are compared with. Revision prompts ask for real revisions and allow the author to say briefly why none is needed.</p>
+  </div>
+  <div class="card">
+    <h3>Flags used on this site</h3>
+    <table>
+      <tr><td>${chip("near copy", "warn")}</td><td>The revision's words are ≥ 95% the same as the draft (word-level similarity). Some authors return the draft almost unchanged, especially with a letter about another story.</td></tr>
+      <tr><td>${chip("remarks removed")}</td><td>The author wrote remarks around the story ("Here is the revised Part Two:", "I made the following changes: …"). They are kept in the response <i>as written</i> and removed from the <i>story text</i> that is measured.</td></tr>
+      <tr><td>${chip("declined", "warn")}</td><td>The author wrote a short note saying no revision is needed instead of a story.</td></tr>
+      <tr><td>${chip("word salad", "warn")}</td><td>Degenerate text (very few function words in some stretch).</td></tr>
+    </table>
+  </div>
+  <div class="card"><h3>Runs</h3>${INDEX.runs.map((r) => `<p><b>${esc(r.name)}</b> — ${esc(r.description)}</p>`).join("")}</div>
+  </div>`;
+}
+
+function renderOverview(runName) {
+  setActiveTab("overview");
+  const run = INDEX.runs.find((r) => r.name === runName) || INDEX.runs[0];
+  const rows = run.authors.map((a) => {
+    const s = a.summary;
+    const cell = (k) => s[k] && s[k].n ? `${pct(s[k].near_copies, s[k].n)} <span class="muted">(${s[k].identical} identical; median sim ${s[k].median_similarity}; length ×${s[k].median_length_vs_draft})</span>` : "–";
+    const done = a.stories.filter((x) => x.complete).length;
+    return `<tr class="clickable" data-author="${esc(a.name)}">
+      <td><b>${esc(shortModel(a.model))}</b><div class="meta">editor ${esc(shortModel(a.editor))}</div></td>
+      <td class="kpi">${done}/${a.stories.length}</td>
+      <td class="kpi">${cell("R1")}</td><td class="kpi">${cell("matched")}</td><td class="kpi">${cell("mismatched")}</td>
+      <td class="kpi">${s.revisions_with_remarks_removed ?? 0}</td><td class="kpi">${s.declined_revisions ?? 0}</td><td class="kpi">${s.word_salad_texts ?? 0}</td>
+    </tr>`;
+  }).join("");
+  app.innerHTML = `<div class="page">
+    <h1>Overview</h1>
+    <label class="muted">Run</label>
+    <select id="runSel">${INDEX.runs.map((r) => `<option ${r.name === run.name ? "selected" : ""}>${esc(r.name)}</option>`).join("")}</select>
+    <p class="muted">${esc(run.description)}</p>
+    <div class="card tablewrap">
+      <table>
+        <tr><th>Author</th><th>Stories complete</th><th>R1 near copies</th><th>R2–R5 near copies (letter about this story)</th><th>R2x–R5x near copies (letter about another story)</th><th>Remarks removed</th><th>Declined</th><th>Word salad</th></tr>
+        ${rows}
+      </table>
+      <p class="meta">Counts are over complete stories only. "Near copy" = word similarity to the draft ≥ 0.95. Click a row to browse that author's stories.</p>
+    </div></div>`;
+  document.getElementById("runSel").onchange = (e) => go(["overview", e.target.value]);
+  app.querySelectorAll("tr.clickable").forEach((tr) => tr.onclick = () => {
+    const a = run.authors.find((x) => x.name === tr.dataset.author);
+    go(["stories", run.name, a.name, a.stories[0].key]);
+  });
+}
+
+async function renderStories(parts, params) {
+  setActiveTab("stories");
+  const run = INDEX.runs.find((r) => r.name === parts[1]) || INDEX.runs[0];
+  const author = run.authors.find((a) => a.name === parts[2]) || run.authors[0];
+  const story = author.stories.find((s) => s.key === parts[3]) || author.stories[0];
+  if (!parts[1] || !parts[2] || !parts[3]) return go(["stories", run.name, author.name, story.key]);
+  const filter = (params.get("q") || "").toLowerCase();
+
+  const sidebar = `<aside class="sidebar">
+    <label>Run</label><select id="runSel">${INDEX.runs.map((r) => `<option ${r.name === run.name ? "selected" : ""}>${esc(r.name)}</option>`).join("")}</select>
+    <label>Author model</label><select id="authorSel">${run.authors.map((a) => `<option value="${esc(a.name)}" ${a.name === author.name ? "selected" : ""}>${esc(shortModel(a.model))}</option>`).join("")}</select>
+    <label>Stories (${author.stories.length})</label><input type="search" id="q" placeholder="Filter by key, group or prompt" value="${esc(filter)}">
+    <ul class="storylist">${author.stories.filter((s) => !filter || (s.key + " " + (s.prompt_group || "") + " " + s.writing_prompt).toLowerCase().includes(filter)).map((s) =>
+      `<li data-key="${esc(s.key)}" class="${s.key === story.key ? "active" : ""}">${esc(s.key)}${s.complete ? "" : " " + chip("in progress", "warn")}<span class="sub">${esc(s.prompt_group || "")}</span></li>`).join("")}</ul>
+  </aside>`;
+  app.innerHTML = `<div class="layout">${sidebar}<section id="main"><p class="muted">Loading story…</p></section></div>`;
+  document.getElementById("runSel").onchange = (e) => go(["stories", e.target.value]);
+  document.getElementById("authorSel").onchange = (e) => go(["stories", run.name, e.target.value, story.key]);
+  document.getElementById("q").oninput = (e) => go(["stories", run.name, author.name, story.key], { q: e.target.value });
+  app.querySelectorAll(".storylist li").forEach((li) => li.onclick = () => go(["stories", run.name, author.name, li.dataset.key], { q: filter }));
+
+  const v = await getJSON(story.file);
+  const main = document.getElementById("main");
+  const rev = params.get("rev") || "R2";
+  const view = params.get("view") || "story";
+  const lens = params.get("letter") || "craft";
+  const state = { run, author, story, v, rev, view, lens, filter };
+  main.innerHTML = storyHTML(state);
+  wireStory(main, state);
+  if (params.get("rev")) document.getElementById("revpanel")?.scrollIntoView({ block: "start" });
+}
+
+function storyHTML(st) {
+  const v = st.v;
+  const d = v.draft;
+  const removed = (start, end) =>
+    (start || []).map((p) => `<div class="removed"><b>Removed before the story:</b>\n${esc(p)}</div>`).join("") +
+    (end || []).map((p) => `<div class="removed"><b>Removed after the story:</b>\n${esc(p)}</div>`).join("");
+
+  const header = `<div class="card">
+    <h1 style="margin:0">${esc(v.story_key)}</h1>
+    <div class="meta">Prompt group: <b>${esc(v.prompt_group || "–")}</b> · author ${chip(shortModel(v.author_model), "author")} editor ${chip(shortModel(v.editor_model), "editor")}</div>
+    <details><summary>Writing prompt the human author was given</summary><div class="text">${esc(v.human.writing_prompt)}</div></details>
+  </div>`;
+
+  const s1 = `<div class="card step human"><div class="stephead"><h3><span class="stepnum">1</span>Human Part One ${chip("human", "human")}</h3><span class="meta">${v.human.part_one_words} words · what every model sees</span></div><div class="text">${esc(v.human.part_one)}</div></div>`;
+
+  const s2 = d ? `<div class="card step author"><div class="stephead"><h3><span class="stepnum">2</span>Draft Part Two ${chip("author", "author")}${d.word_salad ? chip("word salad", "warn") : ""}${(d.removed_start || []).length + (d.removed_end || []).length ? chip("remarks removed") : ""}</h3><span class="meta">${d.words} words (human ending: ${v.human.part_two_words})</span></div>
+    ${metaLine(d)}<div class="text">${esc(d.story_text ?? d.text)}</div>${removed(d.removed_start, d.removed_end)}</div>`
+    : `<div class="card step author"><h3><span class="stepnum">2</span>Draft Part Two</h3><p class="muted">Not written yet.</p></div>`;
+
+  const s3 = `<div class="card step human"><div class="stephead"><h3><span class="stepnum">·</span>Human Part Two (reference) ${chip("human", "human")}</h3><span class="meta">${v.human.part_two_words} words · not shown to any model</span></div>
+    <details><summary>Show the human ending</summary><div class="text">${esc(v.human.part_two)}</div></details></div>`;
+
+  const note = v.author_note;
+  const s4 = `<div class="card step author"><div class="stephead"><h3><span class="stepnum">3</span>Author's note ${chip("author", "author")}</h3></div>${note ? metaLine(note) + `<div class="text">${esc(note.text)}</div>` : `<p class="muted">Not written yet.</p>`}</div>`;
+
+  const L = v.letters[st.lens] || {};
+  const letterTabs = LENS_ORDER.map((k) => `<button data-lens="${k}" class="${k === st.lens ? "active" : ""}">${LENS_LABEL[k]}${v.letters[k] && v.letters[k].letter_sent_to_author ? "" : " (missing)"}</button>`).join("");
+  const s5 = `<div class="card step editor" id="letters"><div class="stephead"><h3><span class="stepnum">4</span>Editor letters ${chip("editor", "editor")}</h3><span class="meta">The author sees only the letter, never the editor's private notes.</span></div>
+    <div class="tabs">${letterTabs}</div>
+    ${L.letter_sent_to_author ? `${metaLine(L, L.sees_author_note ? "saw the author's note" : "did not see the author's note")}
+      ${L.word_salad ? chip("word salad", "warn") : ""}
+      <div class="text">${esc(L.letter_sent_to_author)}</div>
+      <details><summary>Show the editor's full answer, including private notes</summary><div class="text">${esc(L.full_editor_answer_with_private_notes)}</div></details>
+      ${(L.discarded_tries || []).length ? `<p class="meta">Discarded word-salad tries: ${L.discarded_tries.map((t) => esc(t.request_id)).join(", ")}</p>` : ""}`
+      : `<p class="muted">Not written yet.</p>`}</div>`;
+
+  const revRows = REV_ORDER.filter((k) => v.revisions[k]).map((k) => {
+    const r = v.revisions[k];
+    const flags = (r.near_copy ? chip("near copy", "warn") : "") + (r.identical_to_draft ? chip("identical", "warn") : "") + (r.declined_to_revise ? chip("declined", "warn") : "") +
+      ((r.removed_start || []).length + (r.removed_end || []).length ? chip("remarks removed") : "") + (r.word_salad ? chip("word salad", "warn") : "");
+    return `<tr class="clickable ${k === st.rev ? "selected" : ""}" data-rev="${k}"><td><b>${k}</b></td><td>${esc(r.condition)}</td><td class="kpi">${r.word_similarity_to_draft}</td><td class="kpi">×${r.length_vs_draft}</td><td>${flags}</td></tr>`;
+  }).join("");
+  const s6head = `<div class="card step author"><div class="stephead"><h3><span class="stepnum">5</span>Revisions ${chip("author", "author")}</h3><span class="meta">Click a row. Similarity: 1.0 = same words as the draft.</span></div>
+    ${revRows ? `<div class="tablewrap"><table><tr><th>Stage</th><th>Condition</th><th>Similarity to draft</th><th>Length vs draft</th><th>Flags</th></tr>${revRows}</table></div>` : `<p class="muted">No revisions yet.</p>`}</div>`;
+
+  return header + s1 + s2 + s3 + s4 + s5 + s6head + `<div id="revpanel"></div>`;
+}
+
+async function renderRevPanel(st) {
+  const panel = document.getElementById("revpanel");
+  const r = st.v.revisions[st.rev];
+  if (!r) { panel.innerHTML = ""; return; }
+  const d = st.v.draft;
+  let letterHTML = "";
+  if (r.letter_used) {
+    const lens = LENS_OF_STAGE[st.rev.replace("x", "")];
+    let letter = null;
+    if (r.letter_used.letter_about_story === st.v.story_key) letter = st.v.letters[lens];
+    else {
+      const donor = st.author.stories.find((s) => s.key === r.letter_used.letter_about_story);
+      if (donor) { try { letter = (await getJSON(donor.file)).letters[lens]; } catch (e) { letter = null; } }
+    }
+    letterHTML = `<details><summary>Show the letter the author was given (${esc(r.letter_used.editor)}, about ${esc(r.letter_used.letter_about_story)}${r.letter_used.letter_about_story === st.v.story_key ? ", this story" : ", a different story"})</summary>
+      <div class="text">${esc(letter && letter.letter_sent_to_author || "(letter not available)")}</div></details>`;
+  }
+  const modes = [["story", "Story text (remarks removed)"], ["written", "As written (full response)"], ["diff", "Changes vs draft"], ["side", "Side by side with draft"]];
+  const seg = `<div class="seg">${modes.map(([k, label]) => `<button data-view="${k}" class="${k === st.view ? "active" : ""}">${label}</button>`).join("")}</div>`;
+  const story = r.story_text ?? r.text;
+  const draftStory = d ? (d.story_text ?? d.text) : "";
+  let body = "";
+  if (st.view === "written") body = `<div class="text">${esc(r.text)}</div>`;
+  else if (st.view === "diff") body = d ? `<p class="meta">Compared sentence by sentence (story text, remarks removed): plain = unchanged · <del>struck</del> = in the draft, not in the revision · <ins>highlighted</ins> = new in the revision. Lightly edited sentences show the changed words.</p><div class="text">${diffHTML(draftStory, story)}</div>` : "";
+  else if (st.view === "side") body = `<div class="grid2"><div><b>Draft</b><div class="text">${esc(draftStory)}</div></div><div><b>${esc(st.rev)}</b><div class="text">${esc(story)}</div></div></div>`;
+  else body = `<div class="text">${esc(story)}</div>` +
+    (r.removed_start || []).map((p) => `<div class="removed"><b>Removed before the story:</b>\n${esc(p)}</div>`).join("") +
+    (r.removed_end || []).map((p) => `<div class="removed"><b>Removed after the story:</b>\n${esc(p)}</div>`).join("");
+  panel.innerHTML = `<div class="card step author"><div class="stephead"><h3>${esc(st.rev)} · ${esc(r.condition)}</h3>
+    <span class="meta">${r.words} words · similarity to draft ${r.word_similarity_to_draft} · length ×${r.length_vs_draft}</span></div>
+    ${metaLine(r)}${r.declined_to_revise ? `<p>${chip("declined", "warn")} The author wrote a note instead of a revision.</p>` : ""}
+    ${letterHTML}${seg}${body}</div>`;
+  panel.querySelectorAll(".seg button").forEach((b) => b.onclick = () => go(["stories", st.run.name, st.author.name, st.story.key], { rev: st.rev, view: b.dataset.view, letter: st.lens, q: st.filter }));
+}
+
+function wireStory(main, st) {
+  main.querySelectorAll("#letters .tabs button").forEach((b) => b.onclick = () => {
+    st.lens = b.dataset.lens;
+    main.innerHTML = storyHTML(st); wireStory(main, st);
+    history.replaceState(null, "", "#/" + ["stories", st.run.name, st.author.name, st.story.key].map(encodeURIComponent).join("/") + `?rev=${st.rev}&view=${st.view}&letter=${st.lens}`);
+  });
+  main.querySelectorAll("tr[data-rev]").forEach((tr) => tr.onclick = () => go(["stories", st.run.name, st.author.name, st.story.key], { rev: tr.dataset.rev, view: st.view, letter: st.lens, q: st.filter }));
+  renderRevPanel(st);
+}
+
+// ---------------------------------------------------------------- router
+async function route() {
+  const { parts, params } = parseHash();
+  try {
+    if (parts[0] === "overview") return renderOverview(parts[1]);
+    if (parts[0] === "stories") return await renderStories(parts, params);
+    return renderHow();
+  } catch (e) {
+    app.innerHTML = `<div class="page"><p class="chip warn">Error</p><pre>${esc(e.stack || e)}</pre></div>`;
+  }
+}
+
+(async () => {
+  INDEX = await getJSON("index.json");
+  window.addEventListener("hashchange", route);
+  route();
+})();
