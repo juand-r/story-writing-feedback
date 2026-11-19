@@ -204,3 +204,18 @@ similarity to the draft of at least 0.95 (1.0 = the same words).
 
 The 5-story test run showed the same pattern: Qwen mostly returns its draft unchanged unless the letter
 is about its own story; Opus and Llama always rewrite.
+
+### Follow-up: Gemma-4-31B (written 2026-11-18 23:15 CST)
+
+Gemma finished (job 128166, 780/780). I read all removals in
+`outputs/full-validation/clean/gemma-4-31b_review.md`: **7 texts**, all revisions with a letter about
+another story (R2x 3, R4x 2, R3x 1, R5x 1). Each removal is a note that the letter belongs to another
+story ("*Note: The Editor's Letter provided appears to be for a completely different story ...*"),
+sometimes followed by a `***` line. **All 7 are correct**; no story text was removed. One revision is
+declined (example_013 R5x: "My draft needs no revisions because the editor's letter is for an entirely
+different story."), correctly kept out of the measures. The scan of first and last paragraphs finds
+no remaining remark.
+
+Copy rates (same definitions as the table above): R1 3/52 near (0 exact); letter about this story
+0/208; letter about another story 156/208 near (29 exact), 1 declined. Like Qwen, Gemma mostly returns
+the draft almost unchanged when the letter is about another story, but it rarely does so with no letter.
