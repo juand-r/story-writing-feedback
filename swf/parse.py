@@ -157,14 +157,23 @@ class LengthCheck:
 
 
 # JD 2026-11-18: the letter-revision prompt now lets the author say briefly why no revision is
-# needed instead of writing the draft. An answer this much shorter than the draft is such a
-# statement, not a story: it is marked "declined" and kept out of the flattening measures.
-DECLINED_MAX_LENGTH_SHARE = 0.3
+# needed instead of writing the draft. Such a statement is marked "declined" and kept out of the
+# flattening measures. Two signs, either is enough: the answer is under half the draft's length
+# (real revisions so far: 0.72x-1.73x), or it opens by declining. The first rule (under 30%) missed
+# a 239-word Qwen note on a 791-word draft (reminder test, story 020 R3x).
+DECLINED_MAX_LENGTH_SHARE = 0.5
+DECLINE_OPENING = re.compile(
+    r"^\W*(i (cannot|can't|can not|won't|will not|am unable to) (revise|rewrite|make)|"
+    r"(no|none of the) (revisions?|changes) (are|is) (needed|necessary|required)|"
+    r"(i (think|believe|feel) )?(the|my|this) draft (needs|requires) no (revisions?|changes))",
+    re.IGNORECASE,
+)
 
 
 def is_declined_revision(draft: str, revision: str) -> bool:
-    """True if the 'revision' is far shorter than the draft (a note declining to revise, not story text)."""
-    return word_count(revision) < DECLINED_MAX_LENGTH_SHARE * word_count(draft)
+    """True if the 'revision' is a note declining to revise (far shorter than the draft, or it says
+    so at the start), not story text."""
+    return word_count(revision) < DECLINED_MAX_LENGTH_SHARE * word_count(draft) or bool(DECLINE_OPENING.match(revision))
 
 
 def check_revision_length(draft: str, revision: str, tolerance: float = LENGTH_TOLERANCE) -> LengthCheck:

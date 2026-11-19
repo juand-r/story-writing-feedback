@@ -41,7 +41,7 @@ from swf.degeneration import (  # noqa: F401  (re-exported: scripts import them 
     min_function_word_share,
 )
 from swf.donors import assign_donors, load_groups
-from swf.parse import LetterParseError, extract_letter
+from swf.parse import LetterParseError, extract_letter, is_declined_revision
 from swf.pipeline import (
     EDITOR_PREFIX,
     LETTER_PARSE_FAILURE,
@@ -522,7 +522,20 @@ def check_store(
 
     # 9d. Revisions where the author declined to revise (soft; allowed by the letter-revision prompt
     # since 2026-11-18: "If you *really* think your draft needs no revisions, please say so briefly").
-    declined = [r for r in records if r["status"] == STATUS_OK and r["checks"].get("declined")]
+    # Recomputed from the text (the flag stored at generation time may come from an older rule).
+    drafts_by_story = {
+        r["story_key"]: r["result"]["text"]
+        for r in records
+        if r["stage"] == STAGE_CONTINUATION and r["status"] == STATUS_OK
+    }
+    declined = [
+        r
+        for r in records
+        if r["status"] == STATUS_OK
+        and r["stage"].startswith("R")
+        and r["story_key"] in drafts_by_story
+        and is_declined_revision(drafts_by_story[r["story_key"]], r["result"]["text"])
+    ]
     lines += ["", f"## Revisions the author declined to write (a short note instead): {len(declined)}"]
     lines += [f"- {r['request_id']}: {r['result']['text'].strip()[:200]!r}" for r in declined]
 

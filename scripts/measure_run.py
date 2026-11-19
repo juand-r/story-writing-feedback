@@ -34,6 +34,7 @@ from swf.metrics.style import (  # noqa: E402
     style_mmd2,
 )
 from swf.metrics.thematic import MIN_SENTENCES_FOR_CV, make_openai_embedder, thematic_motion  # noqa: E402
+from swf.parse import is_declined_revision  # noqa: E402
 from swf.pipeline import STAGE_CONTINUATION, STATUS_OK, load_config  # noqa: E402
 
 HUMAN = "human"
@@ -65,9 +66,12 @@ def main() -> int:
 
     # (story, condition) -> text. Conditions: human, the draft stage, and each revision stage.
     texts: dict[tuple[str, str], str] = {(k, HUMAN): stories[k].human_part_two for k in keys}
+    drafts_by_story = {r["story_key"]: r["result"]["text"] for r in ok if r["stage"] == STAGE_CONTINUATION}
     for r in ok:
-        if r["checks"].get("declined"):
-            continue  # an author's note declining to revise (2026-11-18), not story text
+        if r["stage"].startswith("R") and is_declined_revision(
+            drafts_by_story.get(r["story_key"], ""), r["result"]["text"]
+        ):
+            continue  # an author's note declining to revise (2026-11-18), not story text; recomputed from the text
         if r["stage"] == STAGE_CONTINUATION or r["stage"].startswith("R"):
             texts[(r["story_key"], r["stage"])] = r["result"]["text"]
     sents = {key: sentences_of(text) for key, text in texts.items()}

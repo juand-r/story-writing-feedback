@@ -210,3 +210,19 @@ def test_declined_revision_is_marked_and_listed(tmp_path, stories):
     revision["checks"]["declined"] = True
     report = "\n".join(check_store(config, list(records.values()), KEYS).lines)
     assert "declined to write (a short note instead): 1" in report
+
+
+def test_declined_note_is_recognised_by_its_opening_even_when_long():
+    from swf.parse import is_declined_revision
+
+    draft = "word " * 791
+    note = (
+        "I cannot revise the provided draft to match the editor's letter, as the two documents describe "
+        "entirely different stories. "
+    ) * 20
+    note = note
+    assert len(note.split()) > 0.3 * 791  # longer than the old 30% rule allowed
+    assert is_declined_revision(draft, note)
+    assert is_declined_revision(draft, "No revisions are needed: the draft already does what it sets out to do.")
+    story = "I cannot remember the last time it rained like this. " * 80
+    assert not is_declined_revision(draft, story)  # first-person story text, full length
