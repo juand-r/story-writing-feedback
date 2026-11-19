@@ -269,3 +269,31 @@ fixed with a test first, and none changing any other text in any run (0 of 460 h
   revised Part Two:" stayed at the start.
 
 The scores of Opus, Llama and Gemma +note are recomputed with the fixed cleaner before the final upload.
+
+## 2026-11-19 — Data validation of all 8 final datasets
+
+Written 2026-11-19 04:14 CST. A separate data-validator agent read all 8 datasets (both runs, four authors) against the
+red-team brief. Verdict: anomalies, none that makes the no-note vs +note comparison invalid. Confirmed
+by it and consistent with my own checks: row counts and statuses; every truncated row has an ok retry with
+the same prompt and a new seed; no word salad; the copied stages in each +note dataset are identical to the
+full run; every +note letter prompt holds the note once and is otherwise identical to the no-note prompt;
+every revision prompt holds the right letter; settings match the configs in every row; HF data equals the
+local stores. Its findings, each checked by me:
+
+1. **Three Llama texts still held remarks** (full run 032 R2x: closing advice to the writer; +note 010
+   R2x+note and 028 R3x+note: the story written twice, the second after "Revised Part Two:" or "Here's
+   the revised version:"). Confirmed by reading them; fixed in swf/clean.py with tests (only the text
+   after the last such marker is kept); only these 3 texts change in any run. Llama is re-scored and
+   re-uploaded in both runs.
+2. **Llama sometimes repeats its own paragraphs** (e.g. 003 R5, 1,905 words, in both runs since R5 is
+   shared). The checker's rule (near-repeats of 30+ word paragraphs at similarity 0.8) finds 2 in 003 R5;
+   the validator counted 19 by a looser definition. It found the same number of such texts in the
+   stages that differ (6 without the note, 6 with it). These texts are scored; Llama's absolute scores
+   carry this caveat.
+3. **Declined revisions differ slightly by condition** (Llama +note 2, no note 0; Qwen +note 2, no note 1),
+   so some +note stages have 51 scored stories. Comparisons should pair stories that have a text in both.
+4. **+note letters and revisions are new random samples** (the seed follows the request id), so part of
+   any per-story difference between conditions is sampling noise, not the note.
+5. **A Chinese word in an editor's answer** (no-note Gemma story 045, E_hermeneutic: "It reads as a爽文
+   (cathartic victory story)"). The validator said it reached the author; it did not: it is in the
+   editor's private notes, not in the LETTER (checked: no CJK characters in any letter of either run).
