@@ -34,6 +34,7 @@ from swf.metrics.style import (  # noqa: E402
     style_mmd2,
 )
 from swf.metrics.thematic import MIN_SENTENCES_FOR_CV, make_openai_embedder, thematic_motion  # noqa: E402
+from swf.clean import clean_story  # noqa: E402
 from swf.parse import is_declined_revision  # noqa: E402
 from swf.pipeline import STAGE_CONTINUATION, STATUS_OK, load_config  # noqa: E402
 
@@ -73,7 +74,9 @@ def main() -> int:
         ):
             continue  # an author's note declining to revise (2026-11-18), not story text; recomputed from the text
         if r["stage"] == STAGE_CONTINUATION or r["stage"].startswith("R"):
-            texts[(r["story_key"], r["stage"])] = r["result"]["text"]
+            # Measured on the story text only: author remarks around it are removed (swf.clean,
+            # JD 2026-11-18). The stored response is not changed.
+            texts[(r["story_key"], r["stage"])] = clean_story(r["result"]["text"]).text
     sents = {key: sentences_of(text) for key, text in texts.items()}
 
     score_fn = make_hf_goemotions_scorer()

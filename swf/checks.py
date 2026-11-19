@@ -83,7 +83,7 @@ def foreign_chars(text: str) -> int:
 # data validator found misses in canary v4 (Llama, and one Opus note about a mismatched letter).
 META_WORDS = r"(part two|revis\w*|draft|editor|letter|manuscript|suggestions?|changes?)"
 REMARK_OPENING = re.compile(
-    r"^\s*(here is|here's|here are|below is|(sure|certainly|of course|okay)[,!.]|"
+    r"^\s*(here is|here's|here are|below is|(sure|certainly|of course|okay)[,!.]\s*(here|below|i('ll| will| have))|"
     r"given the (editor|letter|note|suggestion|feedback)|based on the (editor|letter|feedback|suggestion)|"
     r"after (reviewing|reading|considering) (the editor|your|my draft|the feedback|the suggestions)|"
     r"(the )?editor'?s letter|"

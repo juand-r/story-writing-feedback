@@ -11,12 +11,13 @@ returns the cleaned text together with exactly what it removed, so every removal
 Rules (deliberately conservative; only whole paragraphs at the very start or end are removed, and
 never all of them):
 - Start: remove leading paragraphs while each one is a remark about the task: a label or remark
-  opening (``swf.checks.opens_with_remark``), or a paragraph that names "Part Two", or one that
-  mentions the editor's letter or suggestions in the first person ("I will revise ...").
-- End: find the last paragraph that opens like a closing remark ("In this revised version",
-  "I made the following", "These revisions", "The editor's letter suggests ...") within the last
-  four paragraphs; remove it and everything after it if everything after it is also a remark or a
-  bullet list.
+  opening (``swf.checks.opens_with_remark``), or a paragraph that names "Part One" or "Part Two", or
+  one that mentions the editor's letter / editorial feedback / the instructions in the first person
+  ("I will revise ..."); a separator line ("***") between such remarks and the story goes too.
+- End: within the last four paragraphs, find the first that opens like a closing remark ("In this
+  revised version", "I made the following", "These revisions", "The editor's letter suggests ...",
+  a moral such as "The story of X is one of hope ...") or talks about the task as above; remove it
+  and everything after it if everything after it is also a remark or a bullet list.
 A paragraph whose first line is a label but which continues with story text keeps its story text.
 """
 
@@ -26,8 +27,15 @@ from dataclasses import dataclass, field
 from swf.checks import REMARK_CLOSING, opens_with_remark
 
 PARAGRAPH_SPLIT = re.compile(r"\n\s*\n")
-TASK_NAME = re.compile(r"\bpart two\b", re.IGNORECASE)
-EDITOR_LETTER = re.compile(r"\beditor[’']?s? (letter|suggestions?|feedback|notes?)\b", re.IGNORECASE)
+TASK_NAME = re.compile(r"\bpart (one|two)\b", re.IGNORECASE)
+# Talk about the editing task; counts only together with a first-person word (I, my, ...).
+EDITOR_LETTER = re.compile(
+    r"\b(editor[’']?s? (letter|suggestions?|feedback|notes?)|editorial (letter|suggestions?|feedback|notes?)|"
+    r"the (instructions?|feedback|source material))\b",
+    re.IGNORECASE,
+)
+NO_LETTERS = re.compile(r"^[^A-Za-z]*$")  # separators such as "***" or "---"
+STORY_MORAL = re.compile(r"^\W*(this|the) story (of [^.]{1,80} )?is (one of|a story|about|a reminder)\b", re.IGNORECASE)
 FIRST_PERSON = re.compile(r"\b(i|i'll|i’ll|i've|i’ve|i'm|i’m|my|me)\b", re.IGNORECASE)
 CLOSING_FOLLOW_UP = re.compile(
     r"^\W*(these|this|the) (revisions?|changes|edits)\b|^\W*overall\b|"
@@ -67,7 +75,7 @@ def _is_task_remark(paragraph: str) -> bool:
 
 def _is_closing_remark(paragraph: str) -> bool:
     plain = paragraph.strip().strip("*_#>[]( ").strip()
-    return bool(REMARK_CLOSING.match(plain))
+    return bool(REMARK_CLOSING.match(plain) or STORY_MORAL.match(plain))
 
 
 def _is_closing_material(paragraph: str) -> bool:
@@ -91,12 +99,15 @@ def clean_story(text: str) -> Cleaned:
     if len(first_lines) == 2 and opens_with_remark(first_lines[0]) and not _is_task_remark(first_lines[1]):
         removed_start.append(first_lines[0].strip())
         paragraphs[0] = first_lines[1].strip()
-    while len(paragraphs) > 1 and _is_task_remark(paragraphs[0]):
+    while len(paragraphs) > 1 and (
+        _is_task_remark(paragraphs[0]) or (removed_start and NO_LETTERS.match(paragraphs[0]))
+    ):
         removed_start.append(paragraphs.pop(0))
     removed_end: list[str] = []
     start_of_tail = max(1, len(paragraphs) - MAX_TAIL_PARAGRAPHS)
     for i in range(start_of_tail, len(paragraphs)):
-        if _is_closing_remark(paragraphs[i]) and all(_is_closing_material(p) for p in paragraphs[i + 1 :]):
+        starts_closing = _is_closing_remark(paragraphs[i]) or _is_task_remark(paragraphs[i])
+        if starts_closing and all(_is_closing_material(p) for p in paragraphs[i + 1 :]):
             removed_end = paragraphs[i:]
             paragraphs = paragraphs[:i]
             break
