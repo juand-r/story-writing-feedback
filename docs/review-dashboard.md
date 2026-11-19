@@ -50,3 +50,4 @@ Check after a deploy (needs Playwright; the AI-Research-Index venv has it):
 - 2026-11-18 23:20 CST — password changed to one JD chose (Railway variable BASIC_AUTH_PASS and the local login file; not in git). New password verified (200), old one refused (401).
 - 2026-11-18 23:21 CST — password changed again at JD's request (Railway variable and local login file). Verified: new password 200, previous one 401.
 - 2026-11-18 23:43 CST — redeploy (commit 863eecd): How it works now describes the four editors and who sees the author's note, and lists every prompt; each story step has a dropdown with the exact prompt it used (JD's request). The full-validation-note run is listed (seeded stores only so far; its jobs are next).
+- 2026-11-19 01:22 CST — redeploy: full run final for all four authors (Llama with its 4 retries); +note partial (Qwen 500 records, 5 stories complete; Llama 411).
