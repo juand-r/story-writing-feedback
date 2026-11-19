@@ -13,7 +13,7 @@
 # Usage:
 #   bash scripts/deploy_dashboard.sh --setup          # first time only
 #   bash scripts/deploy_dashboard.sh                  # every later refresh
-# Env: RUNS (default "full-validation canary-v4") selects which runs the site shows.
+# Env: RUNS (default "full-validation full-validation-note canary-v4") selects which runs the site shows.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -24,7 +24,7 @@ ENVIRONMENT=production
 AUTH_USER=review
 PROJECT_ID_FILE=dashboard/railway_project_id
 CRED_FILE=${CRED_FILE:-$HOME/.config/story-writing-feedback/review-dashboard-login}
-RUNS=${RUNS:-"full-validation canary-v4"}
+RUNS=${RUNS:-"full-validation full-validation-note canary-v4"}
 
 if [ "${1:-}" = "--setup" ]; then
     if [ -f "$PROJECT_ID_FILE" ]; then
