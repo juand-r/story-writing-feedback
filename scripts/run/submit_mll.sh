@@ -46,6 +46,9 @@ scripts/sync_to_mll.sh
 raca ssh mll "mkdir -p $REMOTE/outputs/$RUN"
 UPLOAD_STORES=""
 [[ $1 == edit-api ]] && UPLOAD_STORES="$API_AUTHORS"
+# An open author's store prepared on Spark (a "+note" run seeded from the full run with
+# scripts/seed_note_store.py, 2026-11-18) is uploaded the same way.
+[[ $1 != edit-api && -s outputs/$RUN/$NAME.jsonl ]] && UPLOAD_STORES="$NAME"
 if [[ -n $UPLOAD_STORES ]]; then
   for m in $UPLOAD_STORES; do
     [[ -s outputs/$RUN/$m.jsonl ]] || { echo "FATAL: no local outputs/$RUN/$m.jsonl (API authors: run scripts/run/run_api.sh <gpt|opus> draft first)" >&2; exit 1; }
