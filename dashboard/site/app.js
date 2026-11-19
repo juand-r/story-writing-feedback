@@ -158,7 +158,7 @@ function renderHow() {
     <div class="arrow">→</div>
     <div class="box editor"><b>4 · Four editor letters</b>One fixed <b>editor model</b> (Qwen3.8-27B) plays four editors, each reading the story differently: craft, creativity, meaning, and the author's aims (see "The four editors" below). Each writes private NOTES, then a LETTER; the author sees only the letter.</div>
     <div class="arrow">→</div>
-    <div class="box author"><b>5 · Nine revisions</b>The same author revises its draft: once alone (R1), once per letter about <i>this</i> story (R2–R5), and once per letter about a <i>different</i> story (R2x–R5x, the control).</div>
+    <div class="box author"><b>5 · Nine revisions</b>The same author revises its draft: once without editor feedback (R1), once for each editor's letter about <i>this</i> story (R2–R5), and once for each editor's letter about a <i>different</i> story (R2x–R5x, the control).</div>
   </div>
   <div class="card tablewrap">
     <h3>The revision conditions</h3>
