@@ -1,0 +1,46 @@
+# Review dashboard (for JD and colleagues)
+
+A password-protected website for reading the experiment's texts story by story, in pipeline order.
+Requested by JD on 2026-11-18: "get all this up on a dashboard where my colleagues and I can review.
+Then push it to my railway."
+
+- **URL:** https://review-production-5adffbb4.up.railway.app
+- **Login:** user `review`; the password is a Railway variable (`BASIC_AUTH_PASS`, service `review`)
+  and is also saved on spark-e7f3 in `~/.config/story-writing-feedback/review-dashboard-login`. It is
+  never in git.
+- **Railway:** project `story-writing-feedback-review` (id in `dashboard/railway_project_id`),
+  service `review`, environment `production`, JD's account.
+
+## What the site shows
+
+- **How it works:** the pipeline (human Part One → author draft → author's note → four editor
+  letters → nine revisions) and the revision conditions R1, R2–R5, R2x–R5x.
+- **Overview:** per run and author, how many stories are complete, near-copy counts for R1 / matched
+  letters / mismatched letters, removed remarks, declined revisions and word salad.
+- **Stories:** one page per story and author, in pipeline order: human Part One, draft, human Part
+  Two (the reference), author's note, the four letters (private editor notes behind a toggle), and the
+  revisions. Each revision can be shown as story text (remarks removed), as written (the full
+  response), changes against the draft, or side by side with the draft; the letter the author was
+  given is shown with it (for R2x–R5x, the letter about the other story).
+
+## How to refresh or redeploy
+
+    bash scripts/deploy_dashboard.sh          # rebuilds dashboard/site/data from outputs/, then railway up
+
+`RUNS` (default `"full-validation canary-v4"`) chooses which runs appear. The data directory is
+gitignored and travels inside the Docker image (`railway up --no-gitignore`). The first deploy used
+`--setup`, which created the project, the service, the login variables and the domain; do not run
+`--setup` again.
+
+Check after a deploy (needs Playwright; the AI-Research-Index venv has it):
+
+    <AI-Research-Index>/jdr-scratch/.venv/bin/python scripts/dashboard_smoke.py \
+        --url https://review-production-5adffbb4.up.railway.app --user review --password <pw> \
+        --run canary-v4 --author llama-3.1-8b --story test/example_004 --shots <dir>
+
+## Deploy log (append-only)
+
+- 2026-11-18 19:50 CST — first deploy (commit 21c14d4). Data: canary-v4 (5 test stories, all
+  five authors, complete) and full-validation (Opus 5.5 drafts, notes and self-revision for 52
+  stories; letters and letter revisions not yet run; Qwen, Gemma and Llama still on mll). Unauthenticated
+  requests get 401; the browser smoke test passed against the live URL with no page errors.
