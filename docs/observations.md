@@ -173,8 +173,9 @@ revisions, 4 more were cut off by the length limit and are not cleaned, see belo
   these revisions", "The revised version maintains", "I also made", "In the revised version, I have", "I
   decided/chose to revise the draft", "I made significant changes to the draft"), and 033 R1 had a
   five-paragraph closing block, longer than the four paragraphs the rule looked at. Fixed with tests.
-  (042 R3x was caught by the "I also made" fix; I had not noticed it while reading, because its cleaned
-  text ended with a plausible story sentence followed by that remark.)
+  (042 R3x was caught by the "I also made" fix. I had not seen it while reading: my reading list showed
+  only the opening of the 106 texts whose only removal was a label. Their endings, and those of texts
+  with no removal, are covered by the scan in the next point.)
 - After the fixes, a scan of every cleaned text from Qwen, Opus and Llama finds no first or last
   paragraph that speaks in the first person about revising, the editor, the draft or Part One/Two.
   Earlier validated output and the Qwen and Opus full-run output are unchanged; 0 of 460 human texts
