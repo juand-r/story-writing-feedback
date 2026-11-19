@@ -45,3 +45,4 @@ Check after a deploy (needs Playwright; the AI-Research-Index venv has it):
   stories; letters and all revisions not yet run; Qwen, Gemma and Llama still on mll). Unauthenticated
   requests get 401; the browser smoke test passed against the live URL with no page errors.
 - 2026-11-18 20:32 CST — redeploy (commit cc64dfa). full-validation now has Qwen (232 records: drafts, notes, 128 of 208 letters) and Llama (136 records: drafts, notes, 32 letters) besides Opus (104). No revisions yet in the full run.
+- 2026-11-18 21:05 CST — redeploy. full-validation: Qwen 376 records (7 stories complete), Llama 264 (drafts, notes, 160 letters), Opus 104. Gemma and the Opus letter job started at about 20:43; no records saved yet.
