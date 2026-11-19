@@ -155,3 +155,51 @@ authors that had finished (Qwen3.8-27B and Opus 5.5; 520 drafts and revisions ea
 After both fixes, the earlier validated output (canary v4 and the reminder test, 51 removals) is byte
 for byte unchanged, and `scripts/check_clean_on_human.py` finds 0 of 460 human-written texts changed.
 Gemma and Llama are still running; their removals will be read the same way.
+
+### Follow-up: Llama-3.1-8B (written 2026-11-18 22:59 CST)
+
+I read all Llama removals (`outputs/full-validation/clean/llama-3.1-8b_review.md`; 516 drafts and
+revisions, 4 more were cut off by the length limit and are not cleaned, see below).
+
+- **196 texts have something removed** (all revision types, R1 to R5x). Most are a label alone:
+  "Revised Part Two:" (127 times), "Part Two:" and similar. The others are an opening sentence ("I
+  agree with the editor's suggestions and will revise Part Two accordingly. Here's the revised
+  version:") and/or a closing list of the changes made ("I made the following revisions:" plus bullets).
+- **One removal was wrong** (story text lost): example_000 R4. A story paragraph slipped in "In Part One,
+  she had aggressively requested docking ..." and was removed because it names Part One. Fixed: naming
+  Part One/Two now counts only with first person, talk about the task, or a short label.
+- **Eight closing remarks were missed** (remark text stayed in the story): 004 R5x, 006 R2x, 008 R3x,
+  014 R3x, 021 R2x, 033 R1, 042 R3x, 045 R4x and 047 R3x had wordings the rules did not cover ("I believe
+  these revisions", "The revised version maintains", "I also made", "In the revised version, I have", "I
+  decided/chose to revise the draft", "I made significant changes to the draft"), and 033 R1 had a
+  five-paragraph closing block, longer than the four paragraphs the rule looked at. Fixed with tests.
+  (Nine stories are listed; 042 R3x was caught by the "I also made" fix without being one of the five I
+  first noticed.)
+- After the fixes, a scan of every cleaned text from Qwen, Opus and Llama finds no first or last
+  paragraph that speaks in the first person about revising, the editor, the draft or Part One/Two.
+  Earlier validated output and the Qwen and Opus full-run output are unchanged; 0 of 460 human texts
+  change.
+
+## 2026-11-18 — Four Llama revisions never stop (full run)
+
+Llama job 128167 ended FAILED because 4 of its 468 revisions hit the length limit (the pipeline treats a
+cut-off output as a failure): example_006 R3x, 012 R5x, 030 R5x and 046 R5x, all with a letter about
+another story. The limit was the model's full context (about 30,000 output tokens; `max_tokens` is
+unset, so the server allows everything that fits in 32,768). Each output is about 24,000 words: the
+story keeps going and repeats itself ("feeling a sense of hope and possibility") until the limit. I did
+not regenerate them: JD approved rewriting only for word-salad letters, so these 4 stay marked as
+failed (`truncated`) and are left out of the measures. Whether to regenerate them is JD's decision.
+
+## 2026-11-18 — Copy rates in the full run (Qwen, Opus, Llama)
+
+From `scripts/compare_copy_rates.py outputs/canary-v4 outputs/full-validation`. "Near" = word
+similarity to the draft of at least 0.95 (1.0 = the same words).
+
+| Author | R1 (no letter) | Letter about this story | Letter about another story |
+|---|---|---|---|
+| Qwen3.8-27B | 45/52 near (19 exact) | 25/208 near (5 exact) | 177/208 near (107 exact), 1 declined |
+| Opus 5.5 | 0/52 | 0/208 | 1/208 near (0 exact) |
+| Llama-3.1-8B | 0/52 | 0/208 | 2/204 near (0 exact) |
+
+The 5-story test run showed the same pattern: Qwen mostly returns its draft unchanged unless the letter
+is about its own story; Opus and Llama always rewrite.
