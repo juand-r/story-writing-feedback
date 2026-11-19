@@ -247,3 +247,23 @@ real declines. Copy rates (columns include the shared R5/R5x, so they move only 
 about this story 19/208 near copies (no note: 25/208), letter about another story 184/208 (no note:
 177/208). 53 of the 156 +note letters name the author's aims or note explicitly (a word search for
 "aim", "your note", "intent" and similar; their instructions do not ask them to).
+
+**Remark removal in the +note run, read by hand (written 2026-11-19 03:21 CST).** The 208 shared texts per author
+(R1, R5, R5x and the draft) are cleaned exactly as in the full run, where they were already read. New
++note texts with something removed: Qwen 7, Opus 37, Llama 136 (plus 2 declined: 028 R2x+note "I won't be
+writing a revised Part Two ...", 028 R4x+note "I cannot fulfill your request ..."), Gemma 7 (plus 1
+declined). All were read, along with every cleaned text's first and last paragraph. Errors found, each
+fixed with a test first, and none changing any other text in any run (0 of 460 human texts change):
+
+- Opus 024 R3x+note and 026 R3x+note: the opening note was removed but the bullet list of changes after
+  it stayed at the start of the story.
+- Llama 000 R2x+note, 025 R3x+note, 033 R3x+note, 034 R3x+note: closing remarks with new wordings ("I did
+  not revise ...", "I hope this revised version ...", "I made (several) revisions to ...").
+- Llama 006 R2x+note: after an opening remark, a paragraph about the editor's letter without "I" stopped
+  the removal; two remarks and a label stayed.
+- Llama 010 R4x+note: a three-paragraph closing block ("I've also slowed ...", "Finally, I've ended
+  ...") was not recognised, so all of it stayed.
+- Gemma 045 R4x+note: first-person planning ("looking at my own draft ...") followed by "Here is the
+  revised Part Two:" stayed at the start.
+
+The scores of Opus, Llama and Gemma +note are recomputed with the fixed cleaner before the final upload.
