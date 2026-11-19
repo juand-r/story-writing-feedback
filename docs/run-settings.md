@@ -417,3 +417,12 @@ follow. Test: repeat the request as the last thing in the prompt, right before t
 **Result (reminder test):** small effect only (`docs/observations.md`, result 2026-11-18 — reminder
 test): Qwen's mismatched-letter near-copies 20/20 -> 17/20 (one is a decline note), Gemma's 17/20 ->
 13/20; Qwen's self-revisions still near-copies (5/5). Not adopted; JD to decide.
+
+## Decision 2026-11-18 — the reminder is adopted for all authors (JD)
+
+JD: "repeat the request at the end of the prompt, this is best. We have spent enough time
+iterating, so this is probably fine after this change." From the next run on, every author's
+revision prompts end with `END_REMINDER_SELF` (self-revision) or `END_REMINDER_LETTER` (letter
+revisions), i.e. config key `revision_reminder_at_end = true` in every config. The code default stays
+false so that older configs (canary v1–v4) still rebuild their stored requests exactly.
+Iteration on the revision prompts ends here; next is scaling up the number of stories.

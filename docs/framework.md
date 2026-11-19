@@ -112,6 +112,8 @@ unchanged, so both revision prompts now end with "Make real revisions; do not re
 unchanged." The letter-revision prompt (used for the matched and the mismatched letter alike) adds:
 "If you *really* think your draft needs no revisions, please say so briefly and why, rather than
 writing the draft." Such a short statement is marked "declined" and kept out of the measures.
+**Adopted 2026-11-18 (JD):** the same request is also repeated as the last line of every revision
+prompt ("Now write your revised Part Two. Make real revisions; ..."), for all authors.
 
 | Revision | Input to the author | Prompt |
 |---|---|---|
