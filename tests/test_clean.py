@@ -85,3 +85,47 @@ def test_separator_before_a_closing_note_is_removed():
     note = "*Author's note: The editor's letter describes a different story, so I set its suggestions aside.*"
     cleaned = clean_story(STORY + "\n\n---\n\n" + note)
     assert cleaned.text == STORY and cleaned.removed_end == ["---", note]
+
+
+def test_story_paragraph_that_mentions_part_one_is_kept():
+    # Llama full-validation example_000 R4 (read by hand 2026-11-18): a story paragraph slips in
+    # "In Part One, she had ..." but is story text, not a remark; only the label goes.
+    slip = (
+        "Elin's eyes widened as she scanned the shuttle's systems, her fingers flying across the panel. "
+        "In Part One, she had aggressively requested docking despite the silence; now, she was faced "
+        "with a direct order to stand down."
+    )
+    cleaned = clean_story("Revised Part Two:\n\n" + slip + "\n\n" + STORY)
+    assert cleaned.removed_start == ["Revised Part Two:"] and cleaned.text == slip + "\n\n" + STORY
+
+
+def test_more_closing_remark_wordings_are_removed():
+    # Llama full-validation 006 R2x, 008 R3x, 014 R3x, 045 R4x, 047 R3x (read by hand 2026-11-18).
+    bullets = "1. Restored the narrator's voice.\n2. Cut the summary."
+    tails = [
+        ["I made the following revisions:", "- I cut the summary.", "I believe these revisions better reflect the tone."],
+        ["The revised version maintains a consistent first-person perspective throughout."],
+        ["I decided to revise the draft based on the editor's suggestions by:", bullets,
+         "I also made some minor changes to the tone and language."],
+        ["In the revised version, I have maintained the core elements of the original draft. I have:", bullets],
+        ["I decided to revise the draft to make it more concrete and specific, focusing on the characters."],
+        # Llama 004 R5x and 021 R2x, found by scanning every cleaned ending (2026-11-18).
+        ["I made significant changes to the draft, removing the flyer and focusing on Xanti's grief."],
+        ["I chose to revise the original draft by removing the explicit explanation of the danger."],
+    ]
+    for tail in tails:
+        cleaned = clean_story(STORY + "\n\n" + "\n\n".join(tail))
+        assert cleaned.text == STORY and cleaned.removed_end == tail, tail
+
+
+def test_closing_block_longer_than_the_tail_window_is_removed():
+    # Llama full-validation 033 R1 (read by hand 2026-11-18): a five-paragraph closing block.
+    tail = [
+        "In this revised version, I've made some changes to intensify the tension and suspense:",
+        "* I've added more sensory details.",
+        "I've also made some changes to the character development and relationships:",
+        "* I've shown more of Maven's character.",
+        "Overall, I hope this revised version creates a more intense and suspenseful scene.",
+    ]
+    cleaned = clean_story(STORY + "\n\n" + "\n\n".join(tail))
+    assert cleaned.text == STORY and cleaned.removed_end == tail

@@ -11,7 +11,8 @@ returns the cleaned text together with exactly what it removed, so every removal
 Rules (deliberately conservative; only whole paragraphs at the very start or end are removed, and
 never all of them):
 - Start: remove leading paragraphs while each one is a remark about the task: a label or remark
-  opening (``swf.checks.opens_with_remark``), or a paragraph that names "Part One" or "Part Two", or
+  opening (``swf.checks.opens_with_remark``), or a paragraph that names "Part One" or "Part Two" and
+  also speaks in the first person, talks about the task, or is a short label, or
   one that mentions the editor's letter / editorial feedback / the instructions in the first person
   ("I will revise ..."); a separator line ("***") between such remarks and the story goes too.
   If remarks were removed and every following paragraph up to a separator line still talks about the
@@ -44,7 +45,7 @@ STORY_MORAL = re.compile(r"^\W*(this|the) story (of [^.]{1,80} )?is (one of|a st
 FIRST_PERSON = re.compile(r"\b(i|i'll|i’ll|i've|i’ve|i'm|i’m|my|me)\b", re.IGNORECASE)
 CLOSING_FOLLOW_UP = re.compile(
     r"^\W*(these|this|the) (revisions?|changes|edits)\b|^\W*overall\b|"
-    r"\b(i|i've|i’ve|i have) (made|added|removed|cut|kept|tried|aimed|focused|revised|changed)\b",
+    r"\b(i|i've|i’ve|i have) (also |further )?(made|added|removed|cut|kept|tried|aimed|focused|revised|changed)\b",
     re.IGNORECASE,
 )
 # Any mention of the writing task, used only for planning paragraphs that precede a separator line.
@@ -53,6 +54,7 @@ TASK_TALK = re.compile(
     re.IGNORECASE,
 )
 MAX_PLANNING_PARAGRAPHS = 20
+MAX_LABEL_WORDS = 12  # a paragraph this short that names Part One/Two is a label ("Revised Part Two:")
 BULLET_LINE = re.compile(r"^\s*([-*•]|\d+[.)])\s+")
 MAX_TAIL_PARAGRAPHS = 4
 
@@ -79,7 +81,13 @@ def _is_task_remark(paragraph: str) -> bool:
     """A paragraph that talks about the writing task rather than telling the story."""
     if opens_with_remark(paragraph):
         return True
-    if TASK_NAME.search(paragraph):
+    if TASK_NAME.search(paragraph) and (
+        FIRST_PERSON.search(paragraph)
+        or len(paragraph.split()) <= MAX_LABEL_WORDS
+        or TASK_TALK.search(TASK_NAME.sub("", paragraph))
+    ):
+        # Naming Part One/Two alone is not enough: a story paragraph can slip ("In Part One, she had
+        # ..."; Llama full-validation example_000 R4, found by hand 2026-11-18).
         return True
     return bool(EDITOR_LETTER.search(paragraph) and FIRST_PERSON.search(paragraph))
 
@@ -127,6 +135,14 @@ def clean_story(text: str) -> Cleaned:
     for i in range(start_of_tail, len(paragraphs)):
         starts_closing = _is_closing_remark(paragraphs[i]) or _is_task_remark(paragraphs[i])
         if starts_closing and all(_is_closing_material(p) for p in paragraphs[i + 1 :]):
+            # Extend back over earlier closing remarks and their bullet lists (a block can be longer than
+            # the tail window: Llama full-validation 033 R1), then over a separator line before it.
+            while i > 1 and (
+                _is_closing_remark(paragraphs[i - 1])
+                or _is_task_remark(paragraphs[i - 1])
+                or _is_bullet_list(paragraphs[i - 1])
+            ):
+                i -= 1
             while i > 1 and NO_LETTERS.match(paragraphs[i - 1]):  # a separator line before the closing block
                 i -= 1
             removed_end = paragraphs[i:]
