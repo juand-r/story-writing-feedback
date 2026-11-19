@@ -205,9 +205,13 @@ function renderHow() {
   });
 }
 
+// Run shown when the address names none (JD 2026-11-19: the +note run first); falls back to the first run.
+const DEFAULT_RUN = "full-validation-note";
+const defaultRun = () => INDEX.runs.find((r) => r.name === DEFAULT_RUN) || INDEX.runs[0];
+
 function renderOverview(runName) {
   setActiveTab("overview");
-  const run = INDEX.runs.find((r) => r.name === runName) || INDEX.runs[0];
+  const run = INDEX.runs.find((r) => r.name === runName) || defaultRun();
   const rows = run.authors.map((a) => {
     const s = a.summary;
     const cell = (k) => s[k] && s[k].n ? `${pct(s[k].near_copies, s[k].n)} <span class="muted">(${s[k].identical} identical; median sim ${s[k].median_similarity}; length ×${s[k].median_length_vs_draft})</span>` : "–";
@@ -240,7 +244,7 @@ function renderOverview(runName) {
 
 async function renderStories(parts, params) {
   setActiveTab("stories");
-  const run = INDEX.runs.find((r) => r.name === parts[1]) || INDEX.runs[0];
+  const run = INDEX.runs.find((r) => r.name === parts[1]) || defaultRun();
   const author = run.authors.find((a) => a.name === parts[2]) || run.authors[0];
   const story = author.stories.find((s) => s.key === parts[3]) || author.stories[0];
   if (!parts[1] || !parts[2] || !parts[3]) return go(["stories", run.name, author.name, story.key]);
