@@ -498,3 +498,18 @@ Llama-3.1-8B and Opus 5.5 (not GPT-5.5).
   store), `RUN=full-validation-note API_AUTHORS=opus-5.5 scripts/run/submit_mll.sh edit-api`, then after
   that job completes `RUN=full-validation-note scripts/run/run_api.sh opus revise <job>` (with
   `scripts/with_api_keys.py`). Harvest as for the full run, with RUN=full-validation-note.
+
+## 2026-11-19 04:06 CST — Full run and "+note" run: finished
+
+Both runs are complete for Qwen3.8-27B, Gemma-4-31B, Llama-3.1-8B and Opus 5.5 (GPT-5.5 not run). Eight
+HF datasets, every one read back after upload: `latkes/story-writing-feedback-full-validation-<model>`
+and `latkes/story-writing-feedback-full-validation-note-<model>` (list in the experiment's
+HUGGINGFACE_REPOS.md). Rows: 780 each; Llama 784 (full run) and 785 (+note), because revisions that ran
+past the length limit are kept as `truncated` next to their `|attempt=2` retry (4 in the full run,
+rewritten after JD's go-ahead; 2 in the +note run, rewritten automatically by the new pipeline rule).
+Scores (`outputs/<run>/measures/`) were computed after the last remark-removal fix. Remark removal was
+read by hand for every author in both runs (`docs/observations.md`). Comparison scripts:
+`scripts/compare_copy_rates.py --craft-creativity-meaning-only outputs/full-validation
+outputs/full-validation-note` and `scripts/note_letter_stats.py outputs/full-validation
+outputs/full-validation-note`. The length correction for the flattening scores (docs/metrics-decisions.md
+item 8) is still to be decided before those scores are compared.
