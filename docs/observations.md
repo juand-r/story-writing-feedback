@@ -231,3 +231,18 @@ a label) is correct, so Llama now has 198 cleaned texts. The checker passes (0 h
 final dataset has 784 rows: the 4 cut-off tries are kept with status `truncated` next to their retries.
 Llama's copy rates with a letter about another story are now 2/208 near copies (was 2/204 without the
 4).
+
+## 2026-11-19 — Condition "+note" (all editors see the author's note)
+
+Written 2026-11-19 02:25 CST, updated as authors finish. Source: `outputs/full-validation-note/`.
+
+**Qwen3.8-27B** (job 128318, 780 rows, final on HF, read back). Every +note letter prompt contains the
+author's exact note (checked on all letters); 0/208 letters fail to parse, 0 word salad. Checker hard
+failures 3, all copying, not pipeline faults: in 025 and 026 R1 equals letter revisions word for word
+(all copies of the draft), and in 023 six revisions are identical to each other and differ from the
+draft by one character (similarity 0.999). Remark removal read by hand: 7 texts, all letter-about-
+another-story revisions where Qwen first explains the mismatch (and in 013 R2x+note plans aloud) before a
+`***` line; all correct. 2 declined (001 R2x+note, 041 R2x+note: "I cannot revise Part Two ..."), both
+real declines. Copy rates (columns include the shared R5/R5x, so they move only through R2–R4): letter
+about this story 19/208 near copies (no note: 25/208), letter about another story 184/208 (no note:
+177/208). Only 8 of the first 32 +note letters name the author's aims or note explicitly.
