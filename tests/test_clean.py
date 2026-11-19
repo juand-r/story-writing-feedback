@@ -115,6 +115,11 @@ def test_more_closing_remark_wordings_are_removed():
         # Llama 004 R5x and 021 R2x, found by scanning every cleaned ending (2026-11-18).
         ["I made significant changes to the draft, removing the flyer and focusing on Xanti's grief."],
         ["I chose to revise the original draft by removing the explicit explanation of the danger."],
+        # Llama +note 000, 025, 033, 034 (found by scanning every cleaned ending, 2026-11-19).
+        ["I did not revise the section where Elin decides to wait, as I believe it works."],
+        ["I hope this revised version meets your requirements. Let me know if you need any further revisions."],
+        ["I made revisions to slow down the pace, adding more tension and uncertainty to the scene."],
+        ["I made several revisions to maintain the satirical tone of the story."],
     ]
     for tail in tails:
         cleaned = clean_story(STORY + "\n\n" + "\n\n".join(tail))

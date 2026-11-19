@@ -97,7 +97,7 @@ REMARK_CLOSING = re.compile(
     r"^\s*(in (this|the) revis\w*|this revis\w*|the revised (version|part two)\b|these (revisions|changes)|"
     r"i made the following|i('ve| have)( also)? (tried|made|revised|kept|added|changed|cut|focused|aimed|addressed|"
     r"maintained)|i ((decided|chose) to revise|revised) (the|my) (original )?(draft|part two|story)|"
-    r"i made [\w ]{0,25}\b(changes|revisions|edits) (to|in) (the|my) (original )?(draft|part two|story)|"
+    r"i made [\w ]{0,25}\b(changes|revisions|edits)\b|i did not revise\b|i hope this revis\w* (version|part two)|"
     r"i believe (these|my|the) (revisions|changes)|the editor'?s letter|changes made|revisions made|note:|\(note)",
     re.IGNORECASE,
 )
