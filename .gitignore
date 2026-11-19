@@ -31,3 +31,4 @@ checkpoints/
 *.arrow
 *.npz
 *.pkl
+dashboard/site/data/
