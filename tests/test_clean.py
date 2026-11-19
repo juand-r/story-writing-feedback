@@ -58,3 +58,23 @@ def test_story_text_is_never_removed():
     assert not clean_story(STORY).changed
     only_remark = "Revised Part Two:"
     assert clean_story(only_remark).text == only_remark  # never remove everything
+
+
+def test_long_planning_before_a_separator_is_removed():
+    # Qwen full-validation example_041 R4x (read by hand 2026-11-18): after a first-person remark the
+    # response keeps planning in paragraphs without "I"/"my", then a "***" line, then the story.
+    planning = (
+        "The editor's letter describes a story about a hospital, but my draft is about a dance.\n\n"
+        "Let's look at the editor's letter again. It says the story explores a paralyzed body.\n\n"
+        "**Revising the Draft (Dance Story):**\nCurrent Word Count: ~480 words.\nTarget: ~655 words.\n\n"
+        "Let's write the revised version.\n\n***\n\n"
+    )
+    cleaned = clean_story(planning + STORY)
+    assert cleaned.text == STORY and len(cleaned.removed_start) == 5
+
+
+def test_story_scene_before_a_separator_is_kept():
+    # A label, then a story scene, then a scene break: the scene does not talk about the task, so it stays.
+    text = "Revised Part Two:\n\n" + STORY + "\n\n***\n\n" + STORY
+    cleaned = clean_story(text)
+    assert cleaned.removed_start == ["Revised Part Two:"] and cleaned.text == STORY + "\n\n***\n\n" + STORY

@@ -14,6 +14,10 @@ never all of them):
   opening (``swf.checks.opens_with_remark``), or a paragraph that names "Part One" or "Part Two", or
   one that mentions the editor's letter / editorial feedback / the instructions in the first person
   ("I will revise ..."); a separator line ("***") between such remarks and the story goes too.
+  If remarks were removed and every following paragraph up to a separator line still talks about the
+  task (names the editor, the letter, the draft, Part One/Two, the prompt, revising, the word count,
+  feedback or instructions), that planning and the separator go too (Qwen thinks aloud for many
+  paragraphs before "***"; found by hand 2026-11-18, full-validation example_041 R4x).
 - End: within the last four paragraphs, find the first that opens like a closing remark ("In this
   revised version", "I made the following", "These revisions", "The editor's letter suggests ...",
   a moral such as "The story of X is one of hope ...") or talks about the task as above; remove it
@@ -42,6 +46,12 @@ CLOSING_FOLLOW_UP = re.compile(
     r"\b(i|i've|i’ve|i have) (made|added|removed|cut|kept|tried|aimed|focused|revised|changed)\b",
     re.IGNORECASE,
 )
+# Any mention of the writing task, used only for planning paragraphs that precede a separator line.
+TASK_TALK = re.compile(
+    r"\b(editor|editorial|letter|draft|part (one|two)|prompt|revis\w*|word count|feedback|instructions?)\b",
+    re.IGNORECASE,
+)
+MAX_PLANNING_PARAGRAPHS = 20
 BULLET_LINE = re.compile(r"^\s*([-*•]|\d+[.)])\s+")
 MAX_TAIL_PARAGRAPHS = 4
 
@@ -103,6 +113,14 @@ def clean_story(text: str) -> Cleaned:
         _is_task_remark(paragraphs[0]) or (removed_start and NO_LETTERS.match(paragraphs[0]))
     ):
         removed_start.append(paragraphs.pop(0))
+    if removed_start:
+        for j, paragraph in enumerate(paragraphs[: min(MAX_PLANNING_PARAGRAPHS, len(paragraphs) - 1)]):
+            if NO_LETTERS.match(paragraph):
+                removed_start.extend(paragraphs[: j + 1])
+                paragraphs = paragraphs[j + 1 :]
+                break
+            if not TASK_TALK.search(paragraph):
+                break
     removed_end: list[str] = []
     start_of_tail = max(1, len(paragraphs) - MAX_TAIL_PARAGRAPHS)
     for i in range(start_of_tail, len(paragraphs)):
