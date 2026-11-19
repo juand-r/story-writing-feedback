@@ -41,6 +41,6 @@ Check after a deploy (needs Playwright; the AI-Research-Index venv has it):
 ## Deploy log (append-only)
 
 - 2026-11-18 19:50 CST — first deploy (commit 21c14d4). Data: canary-v4 (5 test stories, all
-  five authors, complete) and full-validation (Opus 5.5 drafts, notes and self-revision for 52
-  stories; letters and letter revisions not yet run; Qwen, Gemma and Llama still on mll). Unauthenticated
+  five authors, complete) and full-validation (Opus 5.5 drafts and author's notes for 52
+  stories; letters and all revisions not yet run; Qwen, Gemma and Llama still on mll). Unauthenticated
   requests get 401; the browser smoke test passed against the live URL with no page errors.
