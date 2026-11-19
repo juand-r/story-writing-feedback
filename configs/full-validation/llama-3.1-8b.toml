@@ -1,0 +1,49 @@
+# Full run on the 52 TMAS validation stories (JD 2026-11-18): adopted settings and prompts, incl. the end-of-prompt reminder, Llama-3.1-8B-Instruct on mll (vLLM server inside scripts/vllm_mll_pair.sbatch; Spark GPU down).
+# Llama-3.1 has no thinking mode, so there is nothing to switch off.
+model = "meta-llama/Llama-3.1-8B-Instruct"
+store_path = "outputs/full-validation/llama-3.1-8b.jsonl"
+target_word_fraction = 0.4
+paragraph_window = 0.05
+mismatched_letters = true
+donor_seed = 0
+donor_groups_path = "annotations/tmas_prompt_groups.csv"
+editors_see_author_note = false
+revision_reminder_at_end = true  # JD 2026-11-18: adopted for all authors
+
+# JD 2026-11-18: Llama uses Meta's recommended settings (its generation_config.json), adopted after
+# the diagnosis: word salad in 96/100 drafts at 1.2 / 0.95 vs 0/100 at 0.6 / 0.9 (docs/run-settings.md).
+[sampling]
+temperature = 0.6
+top_p = 0.9
+seed = 20261117
+
+[backend]
+factory = "swf.backends:make_backend"
+
+[backend.args]
+base_url = "http://localhost:8000/v1"
+revision = "0e9e39f249a16976918f6564b8830bc894c89659"
+
+
+# Fixed editor Qwen3.8-27B with Qwen's recommended thinking-off settings (JD 2026-11-18,
+# docs/run-settings.md "Decision 2026-11-18"): at 1.2 / 0.95 ~10% of its answers were word salad.
+# It runs on mll; base_url is overridden there with --editor-base-url.
+[editor]
+model = "Qwen/Qwen3.8-27B"
+
+[editor.sampling]
+temperature = 0.7
+top_p = 0.8
+top_k = 20
+min_p = 0.0
+presence_penalty = 1.5
+repetition_penalty = 1.0
+seed = 20261117
+
+[editor.backend]
+factory = "swf.backends:make_backend"
+
+[editor.backend.args]
+base_url = "http://localhost:8001/v1"
+revision = "37561816e66b5b9153b1b64c10968c18c1e6f4a0"
+extra_body = { chat_template_kwargs = { enable_thinking = false } }

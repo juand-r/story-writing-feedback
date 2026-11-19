@@ -426,3 +426,18 @@ revision prompts end with `END_REMINDER_SELF` (self-revision) or `END_REMINDER_L
 revisions), i.e. config key `revision_reminder_at_end = true` in every config. The code default stays
 false so that older configs (canary v1–v4) still rebuild their stored requests exactly.
 Iteration on the revision prompts ends here; next is scaling up the number of stories.
+
+## 2026-11-18 — full run on the 52 validation stories (JD)
+
+JD: "go with the validation stories. Run everything except for GPT model, I can add funds for that
+later." Configs: `configs/full-validation/` (all 52 TMAS validation stories; adopted settings; the
+end-of-prompt reminder on; GPT-5.5's config is ready but not run). Scripts: `scripts/run/`, copies of
+the canary-v3 scripts that take the run name from `RUN` (`RUN=full-validation`); jobs get 8 hours
+and are resumable (the store is append-only and the pipeline now saves every 32 requests). Plan:
+- mll: Qwen (author = editor, 2 A40s), Gemma + Qwen editor (6), Llama + Qwen editor (3).
+- Opus 5.5: drafts and notes on Spark (`run_api.sh opus draft`), letters on mll
+  (`API_AUTHORS=opus-5.5 submit_mll.sh edit-api`), revisions on Spark (`run_api.sh opus revise <job>`).
+- Partial results are uploaded to `latkes/story-writing-feedback-full-validation-<model>` while jobs
+  run (`harvest_mll.sh` with the default `STATUS=partial`), and `STATUS=final` at the end.
+Dry run with the test backend: 780 records per author (52 x 15), no problems, every revision prompt
+ends with the reminder.
