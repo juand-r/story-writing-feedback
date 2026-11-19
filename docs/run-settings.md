@@ -404,3 +404,13 @@ follow. Test: repeat the request as the last thing in the prompt, right before t
 - Outcome decides: copying drops -> the instruction's position was the cause; JD then decides whether
   to adopt it for all five authors (every author's revisions re-run). Copying stays -> these models
   deliberately keep the draft; report copy rates with every comparison.
+
+## 2026-11-18 — thinking options, checked against official documentation (JD asked)
+
+| Model | Thinking option? | Our setting | Source |
+|---|---|---|---|
+| Qwen3.8-27B | Yes, **on by default**; off per request with `enable_thinking: false` | off | model card (README of the pinned snapshot): "Thinking mode is on by default and can be disabled per request" |
+| Gemma-4-31B-it | Yes ("configurable thinking modes"), **off unless enabled** (`<\|think\|>` token at the start of the system prompt, or `enable_thinking=True`) | off (`enable_thinking: false` sent explicitly) | huggingface.co/google/gemma-4-31B-it (current card; our snapshot 518276fb has no README) |
+| Llama-3.1-8B-Instruct | **No** thinking mode (none mentioned) | n/a | huggingface.co/meta-llama/Llama-3.1-8B-Instruct |
+| GPT-5.5 | Reasoning model; `reasoning.effort` = none, low, **medium (default)**, high, xhigh | medium | developers.openai.com/api/docs/models/gpt-5.5 (does not say what "none" does) |
+| Claude Opus 5.5 | **Always on, cannot be turned off** (`thinking: disabled` returns 400); depth via `effort`, default **medium** | medium | Anthropic API reference (claude-api skill, cached 2026-11-03) |
