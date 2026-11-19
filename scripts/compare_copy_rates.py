@@ -2,6 +2,8 @@
 
 Similarity = swf.checks.similarity (word-level difflib ratio; 1.0 = same words in the same order).
 Usage (project root): .venv/bin/python scripts/compare_copy_rates.py outputs/canary-v3 outputs/canary-v4
+    --craft-creativity-meaning-only: count only R2–R4 and R2x–R4x (with or without +note), the stages
+    that differ between the no-note and +note runs (R1, R5 and R5x are the same texts in both).
 """
 
 import json
@@ -16,7 +18,10 @@ AUTHORS = ["qwen3.8-27b", "gemma-4-31b", "opus-5.5", "llama-3.1-8b", "gpt-5.5"]
 NEAR_COPY = 0.95
 
 
-def rates(store: Path) -> dict[str, str]:
+SHARED_WITH_NOTE_RUN = {"R1", "R5", "R5x"}
+
+
+def rates(store: Path, lens_stages_only: bool = False) -> dict[str, str]:
     records = [json.loads(line) for line in store.read_text().splitlines() if line]
     drafts = {r["story_key"]: r["result"]["text"] for r in records if r["stage"] == "P0"}
     groups: dict[str, list[tuple[float, bool, bool]]] = {"R1": [], "matched": [], "mismatched": []}
@@ -24,6 +29,8 @@ def rates(store: Path) -> dict[str, str]:
         if not r["stage"].startswith("R") or r["status"] != "ok":
             continue
         base = r["stage"].removesuffix(SEES_NOTE_SUFFIX)  # "+note" condition (2026-11-18): R2x+note is mismatched
+        if lens_stages_only and base in SHARED_WITH_NOTE_RUN:
+            continue
         group = "R1" if base == "R1" else ("mismatched" if base.endswith("x") else "matched")
         text, draft = r["result"]["text"], drafts[r["story_key"]]
         groups[group].append(
@@ -45,7 +52,9 @@ def rates(store: Path) -> dict[str, str]:
 
 
 def main() -> int:
-    dirs = [Path(d) for d in sys.argv[1:]]
+    flag = "--craft-creativity-meaning-only"
+    lens_stages_only = flag in sys.argv[1:]
+    dirs = [Path(d) for d in sys.argv[1:] if d != flag]
     print("| Author | Run | R1 (no letter) | Letter about this story | Letter about another story |")
     print("|---|---|---|---|---|")
     for author in AUTHORS:
@@ -53,7 +62,7 @@ def main() -> int:
             store = d / f"{author}.jsonl"
             if not store.exists():
                 continue
-            r = rates(store)
+            r = rates(store, lens_stages_only)
             print(f"| {author} | {d.name} | {r['R1']} | {r['matched']} | {r['mismatched']} |")
     return 0
 

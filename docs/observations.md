@@ -245,8 +245,10 @@ another-story revisions where Qwen first explains the mismatch (and in 013 R2x+n
 `***` line; all correct. 2 declined (001 R2x+note, 041 R2x+note: "I cannot revise Part Two ..."), both
 real declines. Copy rates (columns include the shared R5/R5x, so they move only through R2–R4): letter
 about this story 19/208 near copies (no note: 25/208), letter about another story 184/208 (no note:
-177/208). 53 of the 156 +note letters name the author's aims or note explicitly (a word search for
-"aim", "your note", "intent" and similar; their instructions do not ask them to).
+177/208). Letters naming the author's aims or note (word search in \`scripts/note_letter_stats.py\`):
+47 of 156 +note letters, against 36 of 156 in the no-note run, which never saw a note (the search also
+matches words like "intent"). An earlier ad-hoc search gave 53; it matched more loosely ("aimed"),
+so it is replaced by the committed script's number.
 
 **Remark removal in the +note run, read by hand (written 2026-11-19 03:21 CST).** The 208 shared texts per author
 (R1, R5, R5x and the draft) are cleaned exactly as in the full run, where they were already read. New

@@ -22,3 +22,12 @@ def test_mismatched_note_stages_count_as_mismatched(tmp_path):
     store.write_text("".join(json.dumps(r) + "\n" for r in rows))
     out = ccr.rates(store)
     assert out["mismatched"].startswith("2/2 near") and out["matched"].startswith("0/1 near")
+
+
+def test_lens_stages_only_leaves_out_shared_stages(tmp_path):
+    draft = "The cat sat on the mat and looked at the door for a long time."
+    rows = [record("P0", draft), record("R1", draft), record("R5x", draft), record("R2x+note", draft)]
+    store = tmp_path / "s.jsonl"
+    store.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    out = ccr.rates(store, lens_stages_only=True)
+    assert out["R1"] == "-" and out["mismatched"].startswith("1/1 near")
