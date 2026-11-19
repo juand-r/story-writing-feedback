@@ -168,13 +168,13 @@ revisions, 4 more were cut off by the length limit and are not cleaned, see belo
 - **One removal was wrong** (story text lost): example_000 R4. A story paragraph slipped in "In Part One,
   she had aggressively requested docking ..." and was removed because it names Part One. Fixed: naming
   Part One/Two now counts only with first person, talk about the task, or a short label.
-- **Eight closing remarks were missed** (remark text stayed in the story): 004 R5x, 006 R2x, 008 R3x,
+- **Nine closing remarks were missed** (remark text stayed in the story): 004 R5x, 006 R2x, 008 R3x,
   014 R3x, 021 R2x, 033 R1, 042 R3x, 045 R4x and 047 R3x had wordings the rules did not cover ("I believe
   these revisions", "The revised version maintains", "I also made", "In the revised version, I have", "I
   decided/chose to revise the draft", "I made significant changes to the draft"), and 033 R1 had a
   five-paragraph closing block, longer than the four paragraphs the rule looked at. Fixed with tests.
-  (Nine stories are listed; 042 R3x was caught by the "I also made" fix without being one of the five I
-  first noticed.)
+  (042 R3x was caught by the "I also made" fix; I had not noticed it while reading, because its cleaned
+  text ended with a plausible story sentence followed by that remark.)
 - After the fixes, a scan of every cleaned text from Qwen, Opus and Llama finds no first or last
   paragraph that speaks in the first person about revising, the editor, the draft or Part One/Two.
   Earlier validated output and the Qwen and Opus full-run output are unchanged; 0 of 460 human texts
