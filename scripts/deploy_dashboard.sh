@@ -49,6 +49,10 @@ PROJECT_ID=$(cat "$PROJECT_ID_FILE")
 echo "==> 1/3 building dashboard data for runs: $RUNS"
 # shellcheck disable=SC2086  # RUNS is a space-separated list on purpose
 .venv/bin/python scripts/build_dashboard_data.py --runs $RUNS
+# Flattening scores (Scores tab and story pages), from outputs/<run>/measures/; after the line above,
+# which clears dashboard/site/data. LENGTH_CORRECTION (default none) is passed through.
+# shellcheck disable=SC2086
+.venv/bin/python scripts/build_dashboard_scores.py --runs $RUNS --length-correction "${LENGTH_CORRECTION:-none}"
 
 echo "==> 2/3 deploying to Railway (project $PROJECT_ID, service $SERVICE)"
 "$RAILWAY" up dashboard --path-as-root --no-gitignore --detach \

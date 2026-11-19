@@ -42,6 +42,10 @@ def main() -> int:
         ("letter-aims", story + "?letter=author_note", "Author's-aims editor"),
         ("how-editors", "#/how", "The four editors"),
         ("prompt-dropdown", story + "?rev=R2&view=story", "Prompt used for this step"),
+        ("scores-dropdown", story + "?rev=R2&view=story", "Flattening scores"),
+        ("scores-tab", "#/scores", "Flattening scores"),
+        ("scores-points", "#/scores?metric=affective_charge&points=1", "Affective charge"),
+        ("scores-set", "#/scores?metric=style_variance_rel_human", "Style variety vs human"),
     ]
     with sync_playwright() as pw:
         browser = pw.chromium.launch()

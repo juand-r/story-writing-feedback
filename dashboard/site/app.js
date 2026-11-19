@@ -287,7 +287,7 @@ function storyHTML(st) {
   const s1 = `<div class="card step human"><div class="stephead"><h3><span class="stepnum">1</span>Human Part One ${chip("human", "human")}</h3><span class="meta">${v.human.part_one_words} words · what every model sees</span></div><div class="text">${esc(v.human.part_one)}</div></div>`;
 
   const s2 = d ? `<div class="card step author"><div class="stephead"><h3><span class="stepnum">2</span>Draft Part Two ${chip("author", "author")}${d.word_salad ? chip("word salad", "warn") : ""}${(d.removed_start || []).length + (d.removed_end || []).length ? chip("remarks removed") : ""}</h3><span class="meta">${d.words} words (human ending: ${v.human.part_two_words})</span></div>
-    ${metaLine(d)}${promptHTML(st.prompts, "P0")}<div class="text">${esc(d.story_text ?? d.text)}</div>${removed(d.removed_start, d.removed_end)}</div>`
+    ${metaLine(d)}${promptHTML(st.prompts, "P0")}<div id="draftScores"></div><div class="text">${esc(d.story_text ?? d.text)}</div>${removed(d.removed_start, d.removed_end)}</div>`
     : `<div class="card step author"><h3><span class="stepnum">2</span>Draft Part Two</h3><p class="muted">Not written yet.</p></div>`;
 
   const s3 = `<div class="card step human"><div class="stephead"><h3><span class="stepnum">·</span>Human Part Two (reference) ${chip("human", "human")}</h3><span class="meta">${v.human.part_two_words} words · not shown to any model</span></div>
@@ -353,7 +353,7 @@ async function renderRevPanel(st) {
   panel.innerHTML = `<div class="card step author"><div class="stephead"><h3>${esc(st.rev)} · ${esc(r.condition)}</h3>
     <span class="meta">${r.words} words · similarity to draft ${r.word_similarity_to_draft} · length ×${r.length_vs_draft}</span></div>
     ${metaLine(r)}${r.declined_to_revise ? `<p>${chip("declined", "warn")} The author wrote a note instead of a revision.</p>` : ""}
-    ${letterHTML}${promptHTML(st.prompts, baseStage(st.rev) === "R1" ? "R1" : "letter_revision")}${seg}${body}</div>`;
+    ${letterHTML}${promptHTML(st.prompts, baseStage(st.rev) === "R1" ? "R1" : "letter_revision")}${await scoresHTML(st, st.rev)}${seg}${body}</div>`;
   panel.querySelectorAll(".seg button").forEach((b) => b.onclick = () => go(["stories", st.run.name, st.author.name, st.story.key], { rev: st.rev, view: b.dataset.view, letter: st.lens, q: st.filter }));
 }
 
@@ -365,6 +365,192 @@ function wireStory(main, st) {
   });
   main.querySelectorAll("tr[data-rev]").forEach((tr) => tr.onclick = () => go(["stories", st.run.name, st.author.name, st.story.key], { rev: tr.dataset.rev, view: st.view, letter: st.lens, q: st.filter }));
   renderRevPanel(st);
+  const ds = main.querySelector("#draftScores");
+  if (ds) scoresHTML(st, "P0").then((h) => { ds.innerHTML = h; });
+}
+
+// ---------------------------------------------------------------- flattening scores (2026-11-19)
+// Data: data/scores/meta.json and data/scores/<run>.json, written by scripts/build_dashboard_scores.py
+// from outputs/<run>/measures/. Colour follows the run (fixed), never its position in the selection.
+const SCORE_CONDS = ["P0", "R1", "R2", "R3", "R4", "R5", "R2x", "R3x", "R4x", "R5x"];
+const COND_LABEL = { P0: "Draft" };
+const RUN_STYLE = {
+  "full-validation": { color: "var(--series-1)", shape: "circle", label: "no note (full-validation)" },
+  "full-validation-note": { color: "var(--series-2)", shape: "square", label: "all editors see the note (+note)" },
+  "canary-v4": { color: "var(--series-3)", shape: "triangle", label: "test run v4" },
+};
+const runStyle = (r) => RUN_STYLE[r] || { color: "var(--series-3)", shape: "triangle", label: r };
+const fmt = (x) => (x == null || Number.isNaN(x) ? "–" : Number.isInteger(x) ? String(x) : Math.abs(x) >= 100 ? x.toFixed(0) : Math.abs(x) >= 10 ? x.toFixed(1) : Math.abs(x) >= 1 ? x.toFixed(2) : x.toFixed(3));
+
+function stats(values) {
+  const v = values.filter((x) => x != null && !Number.isNaN(x));
+  const n = v.length;
+  if (!n) return { n: 0, mean: null, se: null };
+  const mean = v.reduce((a, b) => a + b, 0) / n;
+  const sd = n > 1 ? Math.sqrt(v.reduce((a, b) => a + (b - mean) ** 2, 0) / (n - 1)) : 0;
+  return { n, mean, se: sd / Math.sqrt(n) };
+}
+// Values of one per-text measure for (author, base condition) in one run; "+note" stage names map to their base.
+function textValues(runData, author, cond, metric) {
+  const out = [];
+  for (const [story, conds] of Object.entries((runData[author] || {}).per_text || {})) {
+    for (const [c, m] of Object.entries(conds)) if (baseStage(c) === cond && m[metric] != null) out.push({ story, value: m[metric] });
+  }
+  return out;
+}
+function setValue(runData, author, cond, metric) {
+  for (const [c, m] of Object.entries((runData[author] || {}).set_level || {})) if (baseStage(c) === cond) return m[metric];
+  return null;
+}
+function marker(shape, x, y, r, color, attrs = "") {
+  if (shape === "square") return `<rect x="${x - r}" y="${y - r}" width="${2 * r}" height="${2 * r}" rx="1.5" fill="${color}" stroke="var(--panel)" stroke-width="2" ${attrs}/>`;
+  if (shape === "triangle") return `<path d="M${x},${y - r * 1.2} L${x + r * 1.1},${y + r * 0.8} L${x - r * 1.1},${y + r * 0.8} Z" fill="${color}" stroke="var(--panel)" stroke-width="2" ${attrs}/>`;
+  return `<circle cx="${x}" cy="${y}" r="${r}" fill="${color}" stroke="var(--panel)" stroke-width="2" ${attrs}/>`;
+}
+function niceTicks(lo, hi, count = 5) {
+  if (lo === hi) { lo -= 1; hi += 1; }
+  const step0 = (hi - lo) / count, mag = 10 ** Math.floor(Math.log10(step0)), err = step0 / mag;
+  const step = (err >= 7.5 ? 10 : err >= 3.5 ? 5 : err >= 1.5 ? 2 : 1) * mag;
+  const ticks = [];
+  // From the last tick at or below lo to the first tick at or above hi, so every value is inside the axis.
+  for (let t = Math.floor(lo / step) * step; ; t += step) {
+    ticks.push(+t.toFixed(10));
+    if (t >= hi - step * 1e-9) break;
+  }
+  return ticks;
+}
+
+const panelHuman = {}; // author -> the human endings' value of the last drawn panel, for its title
+function panelSVG(author, sel, data, meta) {
+  const W = 560, H = 270, m = { l: 52, r: 12, t: 12, b: 38 };
+  const conds = SCORE_CONDS.filter((c) => sel.conds.includes(c));
+  const isSet = sel.metric in meta.set_level;
+  const series = []; // {run, cond, mean, lo, hi, n, points}
+  for (const run of sel.runs) {
+    const rd = data[run]; if (!rd || !rd[author]) continue;
+    for (const cond of conds) {
+      if (isSet) { const v = setValue(rd, author, cond, sel.metric); if (v != null) series.push({ run, cond, mean: v, lo: v, hi: v, n: null, points: [] }); continue; }
+      const pts = textValues(rd, author, cond, sel.metric), s = stats(pts.map((p) => p.value));
+      if (s.n) series.push({ run, cond, mean: s.mean, lo: s.mean - 2 * s.se, hi: s.mean + 2 * s.se, n: s.n, points: pts });
+    }
+  }
+  if (!series.length) return `<p class="muted">No scores for ${esc(author)} in the selected runs.</p>`;
+  // Human reference: the same for every run (one set of human endings); take the first run that has it.
+  let human = null;
+  for (const run of sel.runs) {
+    const rd = data[run]; if (!rd || !rd[author]) continue;
+    human = isSet ? setValue(rd, author, "human", sel.metric) : stats(textValues(rd, author, "human", sel.metric).map((p) => p.value)).mean;
+    if (human != null) break;
+  }
+  const all = series.flatMap((s) => [s.lo, s.hi, ...(sel.points ? s.points.map((p) => p.value) : [])]).concat(human != null ? [human] : []);
+  const ticks = niceTicks(Math.min(...all), Math.max(...all));
+  const y0 = ticks[0], y1 = ticks[ticks.length - 1];
+  const Y = (v) => m.t + (H - m.t - m.b) * (1 - (v - y0) / (y1 - y0 || 1));
+  const band = (W - m.l - m.r) / conds.length;
+  const runsShown = sel.runs.filter((r) => data[r] && data[r][author]);
+  const X = (cond, run) => m.l + band * (conds.indexOf(cond) + 0.5) + (runsShown.indexOf(run) - (runsShown.length - 1) / 2) * Math.min(14, band / (runsShown.length + 1));
+  const step = ticks.length > 1 ? ticks[1] - ticks[0] : 1, dec = Math.max(0, -Math.floor(Math.log10(step) + 1e-9));
+  let g = ticks.map((t) => `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(t)}" y2="${Y(t)}" stroke="var(--grid)" stroke-width="1"/><text x="${m.l - 6}" y="${Y(t) + 4}" text-anchor="end" font-size="11" fill="var(--muted)">${t.toFixed(dec)}</text>`).join("");
+  g += conds.map((c) => `<text x="${m.l + band * (conds.indexOf(c) + 0.5)}" y="${H - m.b + 16}" text-anchor="middle" font-size="11" fill="var(--muted)">${esc(COND_LABEL[c] || c)}</text>`).join("");
+  if (conds.includes("R2") && conds.includes("R2x")) {
+    const xs = m.l + band * conds.indexOf("R2x");
+    g += `<line x1="${xs}" x2="${xs}" y1="${m.t}" y2="${H - m.b}" stroke="var(--grid)" stroke-dasharray="3 3"/>`;
+    g += `<text x="${xs + 4}" y="${H - 6}" font-size="10.5" fill="var(--muted)">letter about another story →</text>`;
+  }
+  if (human != null) g += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(human)}" y2="${Y(human)}" stroke="var(--ref)" stroke-width="1.5" stroke-dasharray="6 4" data-tip="human endings: ${fmt(human)}"/>`;
+  for (const s of series) {
+    const st = runStyle(s.run), x = X(s.cond, s.run);
+    if (sel.points) g += s.points.map((p, i) => `<circle cx="${x + ((i * 37) % 9 - 4)}" cy="${Y(p.value)}" r="2.2" fill="${st.color}" opacity="0.35" data-tip="${esc(`${p.story} · ${s.cond} · ${fmt(p.value)}`)}"/>`).join("");
+    if (s.hi !== s.lo) g += `<line x1="${x}" x2="${x}" y1="${Y(s.lo)}" y2="${Y(s.hi)}" stroke="${st.color}" stroke-width="2" stroke-linecap="round"/>`;
+    const tip = isSet ? `${author} · ${s.cond} · ${runStyle(s.run).label}: ${fmt(s.mean)}` : `${author} · ${s.cond} · ${runStyle(s.run).label}: mean ${fmt(s.mean)} (±2 SE ${fmt(s.lo)}–${fmt(s.hi)}), n = ${s.n}`;
+    g += marker(st.shape, x, Y(s.mean), 4.5, st.color, `data-tip="${esc(tip)}"`);
+    g += `<rect x="${x - 9}" y="${Y(s.mean) - 9}" width="18" height="18" fill="transparent" data-tip="${esc(tip)}"/>`;
+  }
+  panelHuman[author] = human;
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(meta.per_text[sel.metric]?.label || meta.set_level[sel.metric]?.label)} for ${esc(author)}">${g}</svg>`;
+}
+
+function scoresTable(sel, data, meta) {
+  const isSet = sel.metric in meta.set_level;
+  const conds = SCORE_CONDS.filter((c) => sel.conds.includes(c)).concat(["human"]);
+  const rows = [];
+  for (const author of sel.authors) for (const run of sel.runs) {
+    const rd = data[run]; if (!rd || !rd[author]) continue;
+    const cells = conds.map((c) => {
+      if (isSet) return `<td>${fmt(setValue(rd, author, c, sel.metric))}</td>`;
+      const s = stats(textValues(rd, author, c, sel.metric).map((p) => p.value));
+      return s.n ? `<td>${fmt(s.mean)} <span class="muted">±${fmt(2 * s.se)} (${s.n})</span></td>` : "<td>–</td>";
+    }).join("");
+    rows.push(`<tr><td><b>${esc(shortModel(author))}</b></td><td>${marker(runStyle(run).shape, 8, 8, 4.5, runStyle(run).color).replace(/^/, '<svg width="16" height="16">') + "</svg>"} ${esc(runStyle(run).label)}</td>${cells}</tr>`);
+  }
+  const note = isSet ? "One number per condition (computed over all 52 texts together)." : "Mean ± 2 standard errors (number of texts).";
+  return `<div class="tablewrap"><table class="scores"><tr><th>Author</th><th>Run</th>${conds.map((c) => `<th>${esc(COND_LABEL[c] || (c === "human" ? "Human" : c))}</th>`).join("")}</tr>${rows.join("")}</table></div><p class="meta">${note} Columns R2x–R5x: letter about another story. "+note" stages are shown under their base names (R2+note under R2).</p>`;
+}
+
+async function renderScores(params) {
+  setActiveTab("scores");
+  const meta = await getJSON("scores/meta.json");
+  const runsAvail = meta.runs;
+  const data = Object.fromEntries(await Promise.all(runsAvail.map(async (r) => [r, await getJSON(`scores/${r}.json`)])));
+  const authorsAvail = [...new Set(runsAvail.flatMap((r) => Object.keys(data[r])))].sort();
+  const list = (k, dflt) => (params.get(k) ? params.get(k).split(",").filter(Boolean) : dflt);
+  const metrics = { ...meta.per_text, ...meta.set_level };
+  const sel = {
+    metric: metrics[params.get("metric")] ? params.get("metric") : "thematic_cv",
+    runs: list("runs", runsAvail.filter((r) => r.startsWith("full-validation"))).filter((r) => runsAvail.includes(r)),
+    authors: list("authors", authorsAvail.filter((a) => a !== "gpt-5.5")).filter((a) => authorsAvail.includes(a)),
+    conds: list("conds", SCORE_CONDS),
+    points: params.get("points") === "1",
+  };
+  const isSet = sel.metric in meta.set_level;
+  const box = (name, value, checked, label) => `<label><input type="checkbox" data-group="${name}" value="${esc(value)}" ${checked ? "checked" : ""}> ${label}</label>`;
+  app.innerHTML = `<div class="page" style="max-width:1300px">
+    <h1>Flattening scores</h1>
+    <p class="muted">Length correction: <b>${esc(meta.length_correction)}</b>${meta.length_correction === "none" ? " (not decided yet; scores are shown as measured)" : ""}. Scores of every text are also shown on each story page.</p>
+    <div class="controls">
+      <fieldset><legend>Measure</legend><select id="metricSel">
+        <optgroup label="One number per text">${Object.entries(meta.per_text).map(([k, v]) => `<option value="${k}" ${k === sel.metric ? "selected" : ""}>${esc(v.label)}</option>`).join("")}</optgroup>
+        <optgroup label="One number per condition">${Object.entries(meta.set_level).map(([k, v]) => `<option value="${k}" ${k === sel.metric ? "selected" : ""}>${esc(v.label)}</option>`).join("")}</optgroup>
+      </select></fieldset>
+      <fieldset><legend>Runs</legend>${runsAvail.map((r) => box("runs", r, sel.runs.includes(r), esc(runStyle(r).label))).join("")}</fieldset>
+      <fieldset><legend>Authors</legend>${authorsAvail.map((a) => box("authors", a, sel.authors.includes(a), esc(shortModel(a)))).join("")}</fieldset>
+      <fieldset><legend>Conditions</legend>${SCORE_CONDS.map((c) => box("conds", c, sel.conds.includes(c), esc(COND_LABEL[c] || c))).join("")}</fieldset>
+      ${isSet ? "" : `<fieldset><legend>Display</legend>${box("points", "1", sel.points, "show each story's value")}</fieldset>`}
+    </div>
+    <p class="meta"><b>${esc(metrics[sel.metric].label)}.</b> ${esc(metrics[sel.metric].description)}</p>
+    <div class="legendrow">${sel.runs.map((r) => `<span><svg width="16" height="16">${marker(runStyle(r).shape, 8, 8, 4.5, runStyle(r).color)}</svg>${esc(runStyle(r).label)}</span>`).join("")}<span><svg width="26" height="10"><line x1="0" x2="26" y1="5" y2="5" stroke="var(--ref)" stroke-width="1.5" stroke-dasharray="6 4"/></svg>human endings (mean)</span></div>
+    <p class="meta">${isSet ? "Dots: the value for the condition." : "Dots: mean over stories; bars: ± 2 standard errors."} Draft, R1, R5 and R5x are the same texts in both full runs. The dashed line is the human endings' value for the first selected run's stories (the full runs use the 52 validation stories; test run v4 uses 5 test stories). Hover a mark for its exact value.</p>
+    <div class="panels">${sel.authors.map((a) => { const svg = panelSVG(a, sel, data, meta); return `<div class="card panel"><h3>${esc(shortModel(a))} <span class="muted" style="font-weight:400">· human endings ${fmt(panelHuman[a])}</span></h3>${svg}</div>`; }).join("")}</div>
+    <h2>Table</h2>${scoresTable(sel, data, meta)}
+  </div>`;
+  const update = () => {
+    const groups = {};
+    app.querySelectorAll("input[data-group]").forEach((i) => { if (i.checked) (groups[i.dataset.group] ||= []).push(i.value); });
+    go(["scores"], { metric: document.getElementById("metricSel").value, runs: (groups.runs || []).join(","), authors: (groups.authors || []).join(","), conds: (groups.conds || []).join(","), points: (groups.points || []).length ? "1" : "" });
+  };
+  app.querySelectorAll("input[data-group], #metricSel").forEach((el) => el.onchange = update);
+  const tip = document.getElementById("tip");
+  app.querySelectorAll("[data-tip]").forEach((el) => {
+    el.addEventListener("mouseenter", () => { tip.textContent = el.dataset.tip; tip.style.display = "block"; });
+    el.addEventListener("mousemove", (e) => { tip.style.left = Math.min(e.clientX + 12, innerWidth - tip.offsetWidth - 8) + "px"; tip.style.top = e.clientY + 12 + "px"; });
+    el.addEventListener("mouseleave", () => { tip.style.display = "none"; });
+  });
+}
+
+// Story page: the scores of one text next to the draft, the human ending and this author's mean for the condition.
+async function scoresHTML(st, stage) {
+  let rd;
+  try { rd = await getJSON(`scores/${st.run.name}.json`); } catch (e) { return ""; }
+  const meta = await getJSON("scores/meta.json");
+  const mine = ((rd[st.author.name] || {}).per_text || {})[st.v.story_key];
+  if (!mine || !mine[stage]) return `<details class="prompt"><summary>Flattening scores</summary><p class="meta">Not scored (for example a declined revision).</p></details>`;
+  const rows = Object.entries(meta.per_text).map(([k, v]) => {
+    const avg = stats(Object.values(rd[st.author.name].per_text).map((c) => c[stage] && c[stage][k]).filter((x) => x != null)).mean;
+    return `<tr><td title="${esc(v.description)}">${esc(v.label)}</td><td><b>${fmt(mine[stage][k])}</b></td>${stage === "P0" ? "" : `<td>${fmt(mine.P0 && mine.P0[k])}</td>`}<td>${fmt(mine.human && mine.human[k])}</td><td>${fmt(avg)}</td></tr>`;
+  }).join("");
+  return `<details class="prompt"><summary>Flattening scores</summary>
+    <div class="tablewrap"><table class="scores"><tr><th>Measure</th><th>This text</th>${stage === "P0" ? "" : "<th>Draft</th>"}<th>Human ending</th><th>${esc(shortModel(st.author.model))}, ${esc(stage)}, mean of 52</th></tr>${rows}</table></div>
+    <p class="meta">Length correction: ${esc(meta.length_correction)}. Hover a measure for its definition; the style measures are one number per condition, see the <a href="#/scores">Scores</a> tab.</p></details>`;
 }
 
 // ---------------------------------------------------------------- router
@@ -373,6 +559,7 @@ async function route() {
   try {
     if (parts[0] === "overview") return renderOverview(parts[1]);
     if (parts[0] === "stories") return await renderStories(parts, params);
+    if (parts[0] === "scores") return await renderScores(params);
     return renderHow();
   } catch (e) {
     app.innerHTML = `<div class="page"><p class="chip warn">Error</p><pre>${esc(e.stack || e)}</pre></div>`;
