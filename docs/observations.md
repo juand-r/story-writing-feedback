@@ -119,3 +119,39 @@ option: Qwen, story 020 R3x (letter about story 040): "I cannot revise the provi
 the editor's letter, as the two documents describe entirely different stories. ..." (239 words);
 this led to a better declined test (`swf.parse.is_declined_revision`: under half the draft's
 length, or opening with a refusal). No remark openings or closings, loops or word salad.
+
+## 2026-11-18 — Remark removal in the full run, read by hand (Qwen and Opus)
+
+Written 2026-11-18 22:26 CST. Source: `outputs/full-validation/clean/<model>_review.md` from
+`scripts/strip_remarks.py`, which lists every removal in full. I read every removal for the two
+authors that had finished (Qwen3.8-27B and Opus 5.5; 520 drafts and revisions each).
+
+| Author | Texts with something removed | Declined revisions (note instead of story) | Wrong before the fixes below |
+|---|---|---|---|
+| Qwen3.8-27B | 7 | 1 | 1 (removal stopped too early) |
+| Opus 5.5 | 36 | 0 | 2 (a separator line left at the end) |
+
+- **Every removal is a revision with a letter about another story (R2x–R5x).** The author first
+  explains that the letter does not match its story, then gives the revision. Opus does this as a
+  short italic note before (34) or after (2) the story. This follows from the reminder at the end of
+  the revision prompt, which allows the author to say why it makes no revisions. In the 5-story test run
+  (canary v4, no end reminder) Opus had 1 removal.
+- **No story text was removed** in any of the 43 cases. I checked where each cleaned text starts and
+  ends.
+- **The declined Qwen revision** (example_016 R4x) is a 159-word note: "I must decline the request to
+  revise Part Two as instructed", because the letter describes other characters. It is correctly kept
+  out of the measures.
+
+**Errors found and fixed (each with a failing test first, in `tests/test_clean.py`):**
+
+1. Qwen example_041 R4x: Qwen planned aloud for 14 paragraphs ("Let's look at the editor's letter
+   again", "Hypothesis", "Decision", "Draft Expansion Strategy", "Let's write the revised version.")
+   before a `***` line and the story. Removal stopped after 5 paragraphs, because the sixth names the
+   letter without "I" or "my". New rule: once a remark was removed, if every paragraph up to a separator
+   line talks about the task, remove up to and including the separator.
+2. Opus example_028 R2x and 030 R4x: the story ends with `---` and then an author's note. The note was
+   removed but the `---` stayed. New rule: a separator line just before a closing block goes with it.
+
+After both fixes, the earlier validated output (canary v4 and the reminder test, 51 removals) is byte
+for byte unchanged, and `scripts/check_clean_on_human.py` finds 0 of 460 human-written texts changed.
+Gemma and Llama are still running; their removals will be read the same way.
