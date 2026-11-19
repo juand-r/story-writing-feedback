@@ -441,3 +441,25 @@ and are resumable (the store is append-only and the pipeline now saves every 32 
   run (`harvest_mll.sh` with the default `STATUS=partial`), and `STATUS=final` at the end.
 Dry run with the test backend: 780 records per author (52 x 15), no problems, every revision prompt
 ends with the reminder.
+
+## Decision 2026-11-18 — author remarks are removed before measuring, in a separate step (JD)
+
+JD: strip author comments that are not part of the story, "but this should be a separate process,
+the original response from the author should be preserved, and also we need to be SURE that this
+removal piece is actually working correctly (i.e., you should validate it by hand)."
+- `swf/clean.py` (`clean_story`) removes whole paragraphs of remarks at the very start or end of a
+  draft or revision (labels such as "Revised Part Two:", sentences such as "Here's the revised Part
+  Two, incorporating the editor's suggestions:", first-person remarks about the editor's letter,
+  closing remarks such as "I made the following changes:" with their bullet lists, and a closing
+  moral "The story of X is one of ..."). It never removes everything and never touches the middle.
+- The result stores are never edited. `scripts/strip_remarks.py` writes the cleaned texts and
+  exactly what was removed to `outputs/<run>/clean/<model>.jsonl`, plus `<model>_review.md`.
+  `scripts/measure_run.py` measures the cleaned text.
+- **Validated by hand (2026-11-18):** all 51 removals in canary v3, canary v4 and the reminder test
+  were read in full (removed text, where the story now starts and ends). The first version was wrong
+  in 4 of 51: a missed closing block (v3 Llama 004 R2x), two Qwen notes where only the first of
+  several remark paragraphs went (reminder test 004 R5x, 020 R4x), and a closing moral left in (v4
+  Llama 010 R1). After the fixes all 51 are right and nothing else changed. A run over all 460
+  human-written texts (every Part One and Part Two) removed nothing after one more fix (a human
+  Part Two opens "Of course, that's where I found myself", which the first rule would have cut).
+  `tests/test_clean.py` pins these cases. The full run's removals will be read the same way.

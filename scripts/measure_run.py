@@ -26,6 +26,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from swf.clean import clean_story  # noqa: E402
 from swf.data import load_tmas, normalize_whitespace, sentence_spans  # noqa: E402
 from swf.metrics.affect import affect_profile, make_hf_goemotions_scorer  # noqa: E402
 from swf.metrics.style import (  # noqa: E402
@@ -34,7 +35,6 @@ from swf.metrics.style import (  # noqa: E402
     style_mmd2,
 )
 from swf.metrics.thematic import MIN_SENTENCES_FOR_CV, make_openai_embedder, thematic_motion  # noqa: E402
-from swf.clean import clean_story  # noqa: E402
 from swf.parse import is_declined_revision  # noqa: E402
 from swf.pipeline import STAGE_CONTINUATION, STATUS_OK, load_config  # noqa: E402
 
