@@ -71,3 +71,4 @@ Check after a deploy (needs Playwright; the AI-Research-Index venv has it):
 - 2026-11-19 04:07 CST — final deploy for both runs (commit 25c8dda): full-validation and full-validation-note, 4 authors x 52 complete stories each, scores from the final cleaner. Browser smoke test passed on the live site for both runs (full-validation-note Llama 006, full-validation Opus 024).
 - 2026-11-19 04:49 CST — final deploy after the validator's three Llama fixes (commit 3b851a4); Llama re-scored in both runs.
 - 2026-11-19 08:35 CST — deploy with the flattening scores (Scores tab and story-page dropdowns; length correction: none). Browser smoke test passed on the live site, including the Scores tab.
+- 2026-11-19 08:44 CST — wording of step 5 on How it works changed at JD's request ("once without editor feedback", "once for each editor's letter about"); live.
