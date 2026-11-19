@@ -120,6 +120,12 @@ def test_more_closing_remark_wordings_are_removed():
         ["I hope this revised version meets your requirements. Let me know if you need any further revisions."],
         ["I made revisions to slow down the pace, adding more tension and uncertainty to the scene."],
         ["I made several revisions to maintain the satirical tone of the story."],
+        # Llama +note 010 R4x+note: the block's later paragraphs start "I've also slowed" and "Finally, I've ended".
+        [
+            "In this revised version, I've made several changes to address the editor's concerns.",
+            "I've also slowed down the middle section, allowing the guests to push back.",
+            "Finally, I've ended the section on a note of ambiguity, leaving the reader wondering what will happen.",
+        ],
     ]
     for tail in tails:
         cleaned = clean_story(STORY + "\n\n" + "\n\n".join(tail))
@@ -151,3 +157,16 @@ def test_story_that_opens_with_a_list_keeps_it():
     # A list at the very start with no remark before it is story text (e.g. a character's to-do list).
     story = "- milk\n- eggs\n- courage\n\n" + STORY
     assert not clean_story(story).changed
+
+
+def test_impersonal_paragraph_about_the_letter_after_a_remark_is_removed():
+    # Llama +note 006 R2x+note (read by hand 2026-11-19): remark, then a paragraph about the letter with
+    # no "I", then another remark and a label; all four go.
+    opening = [
+        "Given the editor's letter, it's clear the story has shifted. However, the editor's letter is about another story.",
+        "The provided story is about Bobby's escape. The editor's letter appears to address a domestic noir story.",
+        "To address the provided story, I'll make revisions based on the original draft and the editor's letter.",
+        "Revised Part Two:",
+    ]
+    cleaned = clean_story("\n\n".join(opening) + "\n\n" + STORY)
+    assert cleaned.text == STORY and cleaned.removed_start == opening

@@ -45,7 +45,9 @@ STORY_MORAL = re.compile(r"^\W*(this|the) story (of [^.]{1,80} )?is (one of|a st
 FIRST_PERSON = re.compile(r"\b(i|i'll|i’ll|i've|i’ve|i'm|i’m|my|me)\b", re.IGNORECASE)
 CLOSING_FOLLOW_UP = re.compile(
     r"^\W*(these|this|the) (revisions?|changes|edits)\b|^\W*overall\b|"
-    r"\b(i|i've|i’ve|i have) (also |further )?(made|added|removed|cut|kept|tried|aimed|focused|revised|changed)\b",
+    r"\b(i|i've|i’ve|i have) (also |further )?(made|added|removed|cut|kept|tried|aimed|focused|revised|changed)\b|"
+    # "I've also slowed ...", "Finally, I've ended ..." (Llama +note 010 R4x+note, found by hand 2026-11-19)
+    r"\b(i've|i’ve|i have) (also |further )?\w+ed\b|^\W*(finally|lastly|additionally|also),? i\b",
     re.IGNORECASE,
 )
 # Any mention of the writing task, used only for planning paragraphs that precede a separator line.
@@ -123,6 +125,9 @@ def clean_story(text: str) -> Cleaned:
         # After a removed remark: a separator line, or the list of changes that goes with the remark
         # (Opus +note 024 R3x+note, 026 R3x+note; found by hand 2026-11-19).
         or (removed_start and (NO_LETTERS.match(paragraphs[0]) or _is_bullet_list(paragraphs[0])))
+        # After a removed remark: a paragraph about the editor's letter, even without "I"
+        # (Llama +note 006 R2x+note; found by hand 2026-11-19).
+        or (removed_start and EDITOR_LETTER.search(paragraphs[0]))
     ):
         removed_start.append(paragraphs.pop(0))
     if removed_start:
