@@ -47,7 +47,9 @@ CLOSING_FOLLOW_UP = re.compile(
     r"^\W*(these|this|the) (revisions?|changes|edits)\b|^\W*overall\b|"
     r"\b(i|i've|i’ve|i have) (also |further )?(made|added|removed|cut|kept|tried|aimed|focused|revised|changed)\b|"
     # "I've also slowed ...", "Finally, I've ended ..." (Llama +note 010 R4x+note, found by hand 2026-11-19)
-    r"\b(i've|i’ve|i have) (also |further )?\w+ed\b|^\W*(finally|lastly|additionally|also),? i\b",
+    r"\b(i've|i’ve|i have) (also |further )?\w+ed\b|^\W*(finally|lastly|additionally|also),? i\b|"
+    # advice to the writer: "By making these revisions, you can ..." (Llama 032 R2x, 2026-11-19)
+    r"\b(by making|with) these (revisions|changes)\b",
     re.IGNORECASE,
 )
 # Any mention of the writing task, used only for planning paragraphs that precede a separator line.
@@ -56,6 +58,12 @@ TASK_TALK = re.compile(
     re.IGNORECASE,
 )
 MAX_PLANNING_PARAGRAPHS = 20
+# The author started over: a "Revised Part Two:" label, or a paragraph that ends by announcing the revised
+# version, after which the story is written again. Only the text after the last such marker is the
+# revision (Llama +note 010 R2x+note, 028 R3x+note; found by the data validator, checked by hand 2026-11-19).
+RESTART_MARKER = re.compile(
+    r"(here(['’]s| is) (the|my) revised (version|part two)|^revised part two)\W*$", re.IGNORECASE
+)
 MAX_LABEL_WORDS = 12  # a paragraph this short that names Part One/Two is a label ("Revised Part Two:")
 BULLET_LINE = re.compile(r"^\s*([-*•]|\d+[.)])\s+")
 MAX_TAIL_PARAGRAPHS = 4
@@ -115,6 +123,10 @@ def clean_story(text: str) -> Cleaned:
     if not paragraphs:
         return Cleaned(text=text)
     removed_start: list[str] = []
+    restarts = [i for i in range(1, len(paragraphs) - 1) if RESTART_MARKER.search(paragraphs[i].strip().strip("*_#"))]
+    if restarts:
+        removed_start.extend(paragraphs[: restarts[-1] + 1])
+        paragraphs = paragraphs[restarts[-1] + 1 :]
     # A first paragraph whose first line is a label but which continues with story text: drop the line.
     first_lines = paragraphs[0].strip().split("\n", 1)
     if len(first_lines) == 2 and opens_with_remark(first_lines[0]) and not _is_task_remark(first_lines[1]):

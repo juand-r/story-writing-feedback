@@ -182,3 +182,29 @@ def test_planning_that_ends_in_a_label_is_removed():
     ]
     cleaned = clean_story("\n\n".join(opening) + "\n\n" + STORY)
     assert cleaned.text == STORY and cleaned.removed_start == opening
+
+
+def test_restarted_revision_keeps_the_version_after_the_last_marker():
+    # Llama +note 010 R2x+note and 028 R3x+note (validator, checked by hand 2026-11-19): a first version,
+    # then "---" + "Revised Part Two:" or planning ending "Here's the revised version:", then the real one.
+    first = "Krampus dropped the branches.\n\nBryan stared at him."
+    planning = "I'll revise the draft further to address these areas. Here's the revised version:"
+    for middle in (
+        ["---", "Revised Part Two:"],
+        ["I'll revise this draft further. Here are the key changes:", planning],
+    ):
+        cleaned = clean_story(first + "\n\n" + "\n\n".join(middle) + "\n\n" + STORY)
+        assert cleaned.text == STORY, middle
+        assert cleaned.removed_start == ["Krampus dropped the branches.", "Bryan stared at him.", *middle]
+
+
+def test_advice_to_the_writer_at_the_end_is_removed():
+    # Llama full run 032 R2x (validator, checked by hand 2026-11-19).
+    tail = [
+        "However, this revised Part Two still needs some work. The editor's suggestions are meant to help.",
+        "Here are some specific suggestions to further revise Part Two:",
+        "*   Use more specific and concrete observations.",
+        "By making these revisions, you can create a more engaging and authentic story.",
+    ]
+    cleaned = clean_story(STORY + "\n\n" + "\n\n".join(tail))
+    assert cleaned.text == STORY and cleaned.removed_end == tail
