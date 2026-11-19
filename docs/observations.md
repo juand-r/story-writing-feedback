@@ -219,3 +219,15 @@ no remaining remark.
 Copy rates (same definitions as the table above): R1 3/52 near (0 exact); letter about this story
 0/208; letter about another story 156/208 near (29 exact), 1 declined. Like Qwen, Gemma mostly returns
 the draft almost unchanged when the letter is about another story, but it rarely does so with no letter.
+
+### Follow-up: the 4 Llama retries (written 2026-11-19 00:56 CST)
+
+JD approved regenerating them with a new seed ("yes on both"). Job 128295 sent only those 4 again
+(`...|attempt=2`, new seed). All 4 stopped normally on the first retry (006 R3x 556 words, 012 R5x
+987, 030 R5x 896, 046 R5x 1,282; drafts 449, 708, 779 and 587 words). I read them: ordinary stories, no
+word salad, no repetition loop; 046 R5x is more than twice the draft's length (a soft flag only). Remark
+removal for the two that had remarks (006 R3x: an opening note and label and a closing note; 046 R5x:
+a label) is correct, so Llama now has 198 cleaned texts. The checker passes (0 hard failures) and the
+final dataset has 784 rows: the 4 cut-off tries are kept with status `truncated` next to their retries.
+Llama's copy rates with a letter about another story are now 2/208 near copies (was 2/204 without the
+4).
