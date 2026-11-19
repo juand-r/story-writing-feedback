@@ -15,6 +15,29 @@ const LENS_LABEL = {
 const LENS_ORDER = ["craft", "creativity", "hermeneutic", "author_note"];
 const REV_ORDER = ["R1", "R2", "R3", "R4", "R5", "R2x", "R3x", "R4x", "R5x"];
 const LENS_OF_STAGE = { R2: "craft", R3: "creativity", R4: "hermeneutic", R5: "author_note" };
+const NOTE_SUFFIX = "+note"; // condition where the craft, creativity and meaning editors also see the author's note
+const baseStage = (k) => k.replace(NOTE_SUFFIX, "");
+const lensOfStage = (k) => LENS_OF_STAGE[baseStage(k).replace("x", "")];
+const revKeys = (v) => REV_ORDER.flatMap((b) => [b, b + NOTE_SUFFIX]).filter((k) => v.revisions[k]);
+const EDITORS = [
+  ["craft", "Craft editor (quality)", "Part One and the draft",
+    "Quotes passages and judges how well the prose works: language and literary devices, whether the ending feels earned, the balance of scene and summary, how believable the world is, and how developed the characters are. Notes where Part Two is weakest and where it already works."],
+  ["creativity", "Creativity editor (novelty)", "Part One and the draft",
+    "Names what is most familiar from other fiction, then quotes passages and judges their originality of theme, of thought (clichés) and of form. Notes where Part Two is most conventional and where it is already original."],
+  ["hermeneutic", "Meaning editor (hermeneutic)", "Part One and the draft",
+    "States a first reading of what the whole story is about, tests it against quoted passages (especially ones that do not fit), revises the reading, and notes where Part Two does not yet realize that reading."],
+  ["author_note", "Author's-aims editor", "Part One, the draft and the author's note (its three aims)",
+    "Restates the author's three aims, quotes passages and judges whether each serves an aim, and notes where Part Two falls furthest short of what the author says it is trying to do. Its letter adds a section rating each aim: CONCUR, NOT YET, EXTEND or DIVERGE."],
+];
+// Prompt dropdown: the exact prompt of one step, with the story texts replaced by named slots.
+function promptHTML(prompts, key, label = "Prompt used for this step") {
+  const p = prompts && prompts[key];
+  if (!p) return "";
+  return `<details class="prompt"><summary>${esc(label)}</summary>
+    <p class="meta">Exactly as sent; text in [brackets] stands for the story texts shown on this page.</p>
+    ${p.system ? `<b class="meta">System message</b><div class="text">${esc(p.system)}</div>` : `<p class="meta">No system message.</p>`}
+    <b class="meta">User message</b><div class="text">${esc(p.user)}</div></details>`;
+}
 
 // ---------------------------------------------------------------- helpers
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -133,7 +156,7 @@ function renderHow() {
     <div class="arrow">→</div>
     <div class="box author"><b>3 · Author's note</b>The author describes what it was trying to do, for the editor.</div>
     <div class="arrow">→</div>
-    <div class="box editor"><b>4 · Four editor letters</b>One fixed <b>editor model</b> (Qwen3.8-27B) reads the story through four lenses: craft, creativity, meaning, and the author's aims (only this editor sees the note). The author sees only the LETTER part, not the editor's private notes.</div>
+    <div class="box editor"><b>4 · Four editor letters</b>One fixed <b>editor model</b> (Qwen3.8-27B) plays four editors, each reading the story differently: craft, creativity, meaning, and the author's aims (see "The four editors" below). Each writes private NOTES, then a LETTER; the author sees only the letter.</div>
     <div class="arrow">→</div>
     <div class="box author"><b>5 · Nine revisions</b>The same author revises its draft: once alone (R1), once per letter about <i>this</i> story (R2–R5), and once per letter about a <i>different</i> story (R2x–R5x, the control).</div>
   </div>
@@ -147,6 +170,20 @@ function renderHow() {
     </table>
     <p class="meta">The human Part Two is the reference the model texts are compared with. Revision prompts ask for real revisions and allow the author to say briefly why none is needed.</p>
   </div>
+  <div class="card tablewrap">
+    <h3>The four editors</h3>
+    <table>
+      <tr><th>Editor</th><th>Reads</th><th>What it does in its notes</th></tr>
+      ${EDITORS.map(([, name, reads, does]) => `<tr><td><b>${esc(name)}</b></td><td>${esc(reads)}</td><td>${esc(does)}</td></tr>`).join("")}
+    </table>
+    <p class="meta">Every letter has the same parts: <i>My reading</i> (what the story is doing), <i>What to keep</i> (up to three passages to protect), and exactly four <i>Revisions</i> (where, what is not working yet, what the revision should achieve, never rewritten text). The author's-aims letter also has <i>Your aims and my reading</i>.</p>
+    <p class="meta"><b>Who sees the author's note.</b> In <b>full-validation</b> only the author's-aims editor sees it, as in the original design. In <b>full-validation-note</b> all four editors see it: the note is placed before the craft, creativity and meaning editors' own instructions, which are unchanged. The two runs share the drafts, notes, R1, the author's-aims letters and R5/R5x; their other letters and revisions differ (marked +note).</p>
+  </div>
+  <div class="card">
+    <h3>Prompts</h3>
+    <p class="meta">Each prompt exactly as sent, with the story texts replaced by named slots. The same prompts are shown on each story page next to the step that used them.</p>
+    <div id="howPrompts"><p class="muted">Loading…</p></div>
+  </div>
   <div class="card">
     <h3>Flags used on this site</h3>
     <table>
@@ -158,6 +195,14 @@ function renderHow() {
   </div>
   <div class="card"><h3>Runs</h3>${INDEX.runs.map((r) => `<p><b>${esc(r.name)}</b> — ${esc(r.description)}</p>`).join("")}</div>
   </div>`;
+  const PROMPT_LABELS = [["P0", "Draft (P0)"], ["P1", "Author's note (P1)"], ["E_craft", "Craft editor"], ["E_creativity", "Creativity editor"],
+    ["E_hermeneutic", "Meaning editor"], ["E_author_note", "Author's-aims editor"], ["R1", "Self-revision, no letter (R1)"], ["letter_revision", "Revision with a letter (R2–R5, R2x–R5x)"]];
+  Promise.all(INDEX.runs.filter((r) => r.prompts).map(async (r) => [r, await getJSON(r.prompts)])).then((pairs) => {
+    const box = document.getElementById("howPrompts");
+    if (!box) return;
+    box.innerHTML = pairs.map(([r, prompts]) => `<details><summary><b>${esc(r.name)}</b>${r.editors_see_author_note ? " (all editors see the author's note)" : ""}</summary>
+      ${PROMPT_LABELS.map(([k, label]) => promptHTML(prompts, k, label)).join("")}</details>`).join("");
+  });
 }
 
 function renderOverview(runName) {
@@ -214,12 +259,13 @@ async function renderStories(parts, params) {
   document.getElementById("q").oninput = (e) => go(["stories", run.name, author.name, story.key], { q: e.target.value });
   app.querySelectorAll(".storylist li").forEach((li) => li.onclick = () => go(["stories", run.name, author.name, li.dataset.key], { q: filter }));
 
-  const v = await getJSON(story.file);
+  const [v, prompts] = await Promise.all([getJSON(story.file), run.prompts ? getJSON(run.prompts) : Promise.resolve(null)]);
   const main = document.getElementById("main");
-  const rev = params.get("rev") || "R2";
+  const keys = revKeys(v);
+  const rev = params.get("rev") && v.revisions[params.get("rev")] ? params.get("rev") : (keys.find((k) => baseStage(k) === "R2") || keys[0] || "R2");
   const view = params.get("view") || "story";
   const lens = params.get("letter") || "craft";
-  const state = { run, author, story, v, rev, view, lens, filter };
+  const state = { run, author, story, v, rev, view, lens, filter, prompts };
   main.innerHTML = storyHTML(state);
   wireStory(main, state);
   if (params.get("rev")) document.getElementById("revpanel")?.scrollIntoView({ block: "start" });
@@ -241,27 +287,29 @@ function storyHTML(st) {
   const s1 = `<div class="card step human"><div class="stephead"><h3><span class="stepnum">1</span>Human Part One ${chip("human", "human")}</h3><span class="meta">${v.human.part_one_words} words · what every model sees</span></div><div class="text">${esc(v.human.part_one)}</div></div>`;
 
   const s2 = d ? `<div class="card step author"><div class="stephead"><h3><span class="stepnum">2</span>Draft Part Two ${chip("author", "author")}${d.word_salad ? chip("word salad", "warn") : ""}${(d.removed_start || []).length + (d.removed_end || []).length ? chip("remarks removed") : ""}</h3><span class="meta">${d.words} words (human ending: ${v.human.part_two_words})</span></div>
-    ${metaLine(d)}<div class="text">${esc(d.story_text ?? d.text)}</div>${removed(d.removed_start, d.removed_end)}</div>`
+    ${metaLine(d)}${promptHTML(st.prompts, "P0")}<div class="text">${esc(d.story_text ?? d.text)}</div>${removed(d.removed_start, d.removed_end)}</div>`
     : `<div class="card step author"><h3><span class="stepnum">2</span>Draft Part Two</h3><p class="muted">Not written yet.</p></div>`;
 
   const s3 = `<div class="card step human"><div class="stephead"><h3><span class="stepnum">·</span>Human Part Two (reference) ${chip("human", "human")}</h3><span class="meta">${v.human.part_two_words} words · not shown to any model</span></div>
     <details><summary>Show the human ending</summary><div class="text">${esc(v.human.part_two)}</div></details></div>`;
 
   const note = v.author_note;
-  const s4 = `<div class="card step author"><div class="stephead"><h3><span class="stepnum">3</span>Author's note ${chip("author", "author")}</h3></div>${note ? metaLine(note) + `<div class="text">${esc(note.text)}</div>` : `<p class="muted">Not written yet.</p>`}</div>`;
+  const s4 = `<div class="card step author"><div class="stephead"><h3><span class="stepnum">3</span>Author's note ${chip("author", "author")}</h3></div>${note ? metaLine(note) + promptHTML(st.prompts, "P1") + `<div class="text">${esc(note.text)}</div>` : `<p class="muted">Not written yet.</p>`}</div>`;
 
   const L = v.letters[st.lens] || {};
   const letterTabs = LENS_ORDER.map((k) => `<button data-lens="${k}" class="${k === st.lens ? "active" : ""}">${LENS_LABEL[k]}${v.letters[k] && v.letters[k].letter_sent_to_author ? "" : " (missing)"}</button>`).join("");
   const s5 = `<div class="card step editor" id="letters"><div class="stephead"><h3><span class="stepnum">4</span>Editor letters ${chip("editor", "editor")}</h3><span class="meta">The author sees only the letter, never the editor's private notes.</span></div>
     <div class="tabs">${letterTabs}</div>
+    <p class="meta">${esc((EDITORS.find((e) => e[0] === st.lens) || [])[3] || "")}</p>
     ${L.letter_sent_to_author ? `${metaLine(L, L.sees_author_note ? "saw the author's note" : "did not see the author's note")}
+      ${promptHTML(st.prompts, "E_" + st.lens)}
       ${L.word_salad ? chip("word salad", "warn") : ""}
       <div class="text">${esc(L.letter_sent_to_author)}</div>
       <details><summary>Show the editor's full answer, including private notes</summary><div class="text">${esc(L.full_editor_answer_with_private_notes)}</div></details>
       ${(L.discarded_tries || []).length ? `<p class="meta">Discarded word-salad tries: ${L.discarded_tries.map((t) => esc(t.request_id)).join(", ")}</p>` : ""}`
       : `<p class="muted">Not written yet.</p>`}</div>`;
 
-  const revRows = REV_ORDER.filter((k) => v.revisions[k]).map((k) => {
+  const revRows = revKeys(v).map((k) => {
     const r = v.revisions[k];
     let flags = (r.near_copy ? chip("near copy", "warn") : "") + (r.identical_to_draft ? chip("identical", "warn") : "") + (r.declined_to_revise ? chip("declined", "warn") : "") +
       ((r.removed_start || []).length + (r.removed_end || []).length ? chip("remarks removed") : "") + (r.word_salad ? chip("word salad", "warn") : "");
@@ -281,7 +329,7 @@ async function renderRevPanel(st) {
   const d = st.v.draft;
   let letterHTML = "";
   if (r.letter_used) {
-    const lens = LENS_OF_STAGE[st.rev.replace("x", "")];
+    const lens = lensOfStage(st.rev);
     let letter = null;
     if (r.letter_used.letter_about_story === st.v.story_key) letter = st.v.letters[lens];
     else {
@@ -305,7 +353,7 @@ async function renderRevPanel(st) {
   panel.innerHTML = `<div class="card step author"><div class="stephead"><h3>${esc(st.rev)} · ${esc(r.condition)}</h3>
     <span class="meta">${r.words} words · similarity to draft ${r.word_similarity_to_draft} · length ×${r.length_vs_draft}</span></div>
     ${metaLine(r)}${r.declined_to_revise ? `<p>${chip("declined", "warn")} The author wrote a note instead of a revision.</p>` : ""}
-    ${letterHTML}${seg}${body}</div>`;
+    ${letterHTML}${promptHTML(st.prompts, baseStage(st.rev) === "R1" ? "R1" : "letter_revision")}${seg}${body}</div>`;
   panel.querySelectorAll(".seg button").forEach((b) => b.onclick = () => go(["stories", st.run.name, st.author.name, st.story.key], { rev: st.rev, view: b.dataset.view, letter: st.lens, q: st.filter }));
 }
 

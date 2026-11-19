@@ -21,7 +21,15 @@ from swf.clean import clean_story  # noqa: E402
 from swf.data import load_tmas  # noqa: E402
 from swf.degeneration import is_degenerate  # noqa: E402
 from swf.parse import is_declined_revision  # noqa: E402
-from swf.pipeline import load_config, stage_names  # noqa: E402
+from swf.pipeline import SEES_NOTE_SUFFIX, load_config, stage_names  # noqa: E402
+from swf.prompts import (  # noqa: E402
+    Lens,
+    author_note_prompt,
+    continuation_prompt,
+    editor_prompt,
+    letter_revision_prompt,
+    self_revision_prompt,
+)
 
 spec = importlib.util.spec_from_file_location("export_readable", ROOT / "scripts" / "export_readable.py")
 readable = importlib.util.module_from_spec(spec)
@@ -31,10 +39,59 @@ OUT = ROOT / "dashboard" / "site" / "data"
 RUN_DESCRIPTIONS = {
     "full-validation": "Full run: the 52 Tell Me A Story validation stories, final settings and prompts "
     "(revision prompts end with the 'make real revisions' reminder). GPT-5.5 not yet run.",
+    "full-validation-note": "Full run, condition '+note': as full-validation, but the craft, creativity and "
+    "meaning editors also see the author's note. Drafts, notes, R1, the author's-aims letters and R5/R5x are "
+    "the same texts as in full-validation; the other letters and revisions are new (stages marked +note).",
     "canary-v4": "Test run v4: 5 test stories; revision prompts ask for real revisions (no end reminder yet).",
     "canary-v3": "Test run v3: 5 test stories; Qwen editor at Qwen's recommended settings; original revision prompts.",
 }
 NEAR_COPY = 0.95
+# Shown in the prompt dropdowns instead of the texts each prompt is filled with (all shown on the page).
+SLOT = {
+    "part_one": "[PART ONE: the human opening, step 1 on the story page]",
+    "draft": "[PART TWO DRAFT: the author's draft, step 2]",
+    "note": "[AUTHOR'S NOTE: step 3]",
+    "letter": "[EDITOR'S LETTER: the LETTER part of one editor's answer, step 4]",
+}
+N_WORDS = 987654321  # stands in for a word count, replaced by a readable slot below
+
+
+def prompt_templates(config) -> dict[str, dict]:
+    """The prompts of one run as sent, with the story texts replaced by named slots.
+
+    Built by calling the same functions the pipeline calls (swf.prompts), so the text is exactly
+    what the models received apart from the slots.
+    """
+
+    def show(prompt, words_slot: str = "") -> dict:
+        user = prompt.user.replace(str(N_WORDS), words_slot)
+        return {"system": prompt.system, "user": user}
+
+    sees_note = config.editors_see_author_note
+    out = {
+        "P0": show(continuation_prompt(SLOT["part_one"], N_WORDS), "[N = words in the human Part Two]"),
+        "P1": show(author_note_prompt(SLOT["part_one"], SLOT["draft"])),
+        "R1": show(
+            self_revision_prompt(
+                SLOT["part_one"], SLOT["draft"], SLOT["note"], N_WORDS, reminder_at_end=config.revision_reminder_at_end
+            ),
+            "[N = words in the draft]",
+        ),
+        "letter_revision": show(
+            letter_revision_prompt(
+                SLOT["part_one"],
+                SLOT["draft"],
+                SLOT["letter"],
+                N_WORDS,
+                reminder_at_end=config.revision_reminder_at_end,
+            ),
+            "[N = words in the draft]",
+        ),
+    }
+    for lens in Lens:
+        note = SLOT["note"] if lens is Lens.AUTHOR_NOTE or sees_note else None
+        out[f"E_{lens.value}"] = show(editor_prompt(lens, SLOT["part_one"], SLOT["draft"], note))
+    return out
 
 
 def load_groups() -> dict[str, str]:
@@ -77,7 +134,8 @@ def summarize(views: list[dict]) -> dict:
     groups = {"R1": [], "matched": [], "mismatched": []}
     for v in views:
         for stage, rev in v["revisions"].items():
-            key = "R1" if stage == "R1" else ("mismatched" if stage.endswith("x") else "matched")
+            base = stage.removesuffix(SEES_NOTE_SUFFIX)
+            key = "R1" if base == "R1" else ("mismatched" if base.endswith("x") else "matched")
             groups[key].append(rev)
     out = {"stories": len(views)}
     for key, revs in groups.items():
@@ -120,6 +178,11 @@ def main() -> int:
             store = ROOT / config.store_path
             if not store.exists():
                 continue
+            if "prompts" not in run_entry:  # the prompts are the same for every author of a run
+                (OUT / "prompts").mkdir(exist_ok=True)
+                (OUT / "prompts" / f"{run}.json").write_text(json.dumps(prompt_templates(config), ensure_ascii=False))
+                run_entry["prompts"] = f"prompts/{run}.json"
+                run_entry["editors_see_author_note"] = config.editors_see_author_note
             records = {}
             for line in store.read_text(encoding="utf-8").splitlines():
                 if line.strip():

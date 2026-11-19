@@ -40,6 +40,8 @@ def main() -> int:
         ("rev-side", story + "?rev=R3&view=side", "Side by side"),
         ("rev-mismatched", story + "?rev=R2x&view=story", "a different story"),
         ("letter-aims", story + "?letter=author_note", "Author's-aims editor"),
+        ("how-editors", "#/how", "The four editors"),
+        ("prompt-dropdown", story + "?rev=R2&view=story", "Prompt used for this step"),
     ]
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
