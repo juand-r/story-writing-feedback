@@ -100,3 +100,22 @@ verbatim from the draft: Qwen 0.92, Gemma 0.73, Llama 0.59, Opus 0.23, GPT-5.5 0
 keep at least the first 30% of the draft word for word: Qwen 19, Gemma 16, Llama 7, GPT-5.5 3, Opus 0.
 (Computed with sentences of 4+ words split at . ! ? and closing quotes; a remark line at the start is
 skipped.) Implication: report how much of each revision is new text, not only whether it is a copy.
+
+**Result 2026-11-18 — reminder test** (the request repeated at the end of every revision prompt;
+Qwen and Gemma, 5 stories, revisions only; jobs 128118, 128119; datasets
+`latkes/story-writing-feedback-diag-reminder-{qwen3.8-27b,gemma-4-31b}`). A small effect; copying
+mostly stays. Near-copies (similarity >= 0.95; exact copies in brackets), and the median share of a
+revision's sentences copied word for word from the draft:
+
+| Author | Condition | canary v4 | with the reminder |
+|---|---|---|---|
+| Qwen | R1 (no letter) | 5/5 (1), 0.97 | 5/5 (0), 0.97 |
+| Qwen | letter about another story | 20/20 (12), 1.00 | 17/20 (6), 0.97 |
+| Gemma | R1 (no letter) | 2/5 (0), 0.71 | 0/5 (0), 0.62 |
+| Gemma | letter about another story | 17/20 (6), 0.93 | 13/20 (6), 0.88 |
+
+Matched-letter revisions are unchanged for both. For the first time an author used the decline
+option: Qwen, story 020 R3x (letter about story 040): "I cannot revise the provided draft to match
+the editor's letter, as the two documents describe entirely different stories. ..." (239 words);
+this led to a better declined test (`swf.parse.is_declined_revision`: under half the draft's
+length, or opening with a refusal). No remark openings or closings, loops or word salad.

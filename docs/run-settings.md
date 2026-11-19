@@ -414,3 +414,6 @@ follow. Test: repeat the request as the last thing in the prompt, right before t
 | Llama-3.1-8B-Instruct | **No** thinking mode (none mentioned) | n/a | huggingface.co/meta-llama/Llama-3.1-8B-Instruct |
 | GPT-5.5 | Reasoning model; `reasoning.effort` = none, low, **medium (default)**, high, xhigh | medium | developers.openai.com/api/docs/models/gpt-5.5 (does not say what "none" does) |
 | Claude Opus 5.5 | **Always on, cannot be turned off** (`thinking: disabled` returns 400); depth via `effort`, default **medium** | medium | Anthropic API reference (claude-api skill, cached 2026-11-03) |
+**Result (reminder test):** small effect only (`docs/observations.md`, result 2026-11-18 — reminder
+test): Qwen's mismatched-letter near-copies 20/20 -> 17/20 (one is a decline note), Gemma's 17/20 ->
+13/20; Qwen's self-revisions still near-copies (5/5). Not adopted; JD to decide.
