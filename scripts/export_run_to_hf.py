@@ -128,8 +128,12 @@ def main() -> int:
     if not rows:
         raise SystemExit(f"{args.store} has no records")
     empty = {col for col in rows[0] if isinstance(rows[0][col], str) and all(not r[col] for r in rows)}
-    if empty - EXPECTED_EMPTY_COLUMNS:
-        raise SystemExit(f"unexpected all-empty columns: {sorted(empty - EXPECTED_EMPTY_COLUMNS)}")
+    allowed_empty = set(EXPECTED_EMPTY_COLUMNS)
+    if args.status == "partial":
+        # Before the revision stage, lens and donor are empty in every row; fine for a partial upload.
+        allowed_empty |= {"lens", "donor_story_key"}
+    if empty - allowed_empty:
+        raise SystemExit(f"unexpected all-empty columns: {sorted(empty - allowed_empty)}")
     if empty:
         os.environ["HF_ALLOW_EMPTY_COLUMNS"] = "1"  # only the expected ones; checked just above
         print(f"columns empty in every row (expected): {sorted(empty)}")

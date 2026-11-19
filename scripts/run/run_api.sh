@@ -27,12 +27,17 @@ case "${2:-}" in
     ;;
   revise)
     JOB=${3:?revise needs the edit-api job id (for the editor server log)}
+    # Only after the letters job has finished cleanly: revising while it still writes would make the
+    # local and mll stores diverge.
+    STATE=$(raca ssh mll "sacct -j $JOB -X -n -o State" | tr -d ' ')
+    [[ $STATE == COMPLETED ]] || { echo "FATAL: edit-api job $JOB is $STATE, not COMPLETED" >&2; exit 1; }
     scripts/run/fetch_store.sh "$STORE"
     raca download mll "/datastor2/jdr/Projects/story-writing-feedback/logs/vllm_mll_pair_$JOB.log" "logs/vllm_mll_pair_$JOB.log"
     ARGS_FILE=logs/vllm_mll_pair_$JOB.args
     grep -E "^(vllm_env=|editor model=|author model=|max_model_len=|(editor|author) server command:)" \
       "logs/vllm_mll_pair_$JOB.log" > "$ARGS_FILE"
     grep -q -- "--generation-config vllm" "$ARGS_FILE" || { echo "FATAL: editor server did not run with --generation-config vllm" >&2; exit 1; }
+    grep -q "pipeline command exited with 0" "logs/vllm_mll_pair_$JOB.log" || { echo "FATAL: edit-api job $JOB did not exit 0" >&2; exit 1; }
     # vLLM logs (and otherwise ignores) request fields it does not know; that would silently drop a setting.
     raca download mll "/datastor2/jdr/Projects/story-writing-feedback/logs/vllm_mll_pair_${JOB}_editor.log" "logs/vllm_mll_pair_${JOB}_editor.log"
     if grep -q "were present in the request but ignored" "logs/vllm_mll_pair_${JOB}_editor.log"; then
