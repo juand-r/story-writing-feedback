@@ -1,0 +1,70 @@
+# Style scores against the human endings
+
+MMD: permutation test, 5000 permutations; variance: story bootstrap, 10000 resamples; seed 20261202.
+
+| run | author | condition | stories | style distance (MMD²) | p (Holm) | style variety vs human [95% CI] |
+|---|---|---|---|---|---|---|
+| full-validation | qwen3.8-27b | P0 | 52 | 0.0090 | 0.0128 | 0.56 [0.47, 0.67] |
+| full-validation | qwen3.8-27b | R1 | 52 | 0.0091 | 0.0128 | 0.55 [0.46, 0.66] |
+| full-validation | qwen3.8-27b | R2 | 52 | 0.0104 | 0.0128 | 0.52 [0.43, 0.62] |
+| full-validation | qwen3.8-27b | R2x | 52 | 0.0091 | 0.0128 | 0.55 [0.46, 0.65] |
+| full-validation | qwen3.8-27b | R3 | 52 | 0.0095 | 0.0128 | 0.53 [0.44, 0.64] |
+| full-validation | qwen3.8-27b | R3x | 52 | 0.0093 | 0.0128 | 0.55 [0.46, 0.66] |
+| full-validation | qwen3.8-27b | R4 | 52 | 0.0099 | 0.0128 | 0.55 [0.45, 0.66] |
+| full-validation | qwen3.8-27b | R4x | 51 | 0.0091 | 0.0128 | 0.57 [0.47, 0.69] |
+| full-validation | qwen3.8-27b | R5 | 52 | 0.0107 | 0.0128 | 0.56 [0.47, 0.68] |
+| full-validation | qwen3.8-27b | R5x | 52 | 0.0101 | 0.0128 | 0.59 [0.48, 0.73] |
+| full-validation | gemma-4-31b | P0 | 52 | 0.0269 | 0.0128 | 0.80 [0.64, 1.01] |
+| full-validation | gemma-4-31b | R1 | 52 | 0.0304 | 0.0128 | 0.81 [0.64, 1.02] |
+| full-validation | gemma-4-31b | R2 | 52 | 0.0298 | 0.0128 | 0.80 [0.64, 1.00] |
+| full-validation | gemma-4-31b | R2x | 52 | 0.0277 | 0.0128 | 0.79 [0.63, 0.99] |
+| full-validation | gemma-4-31b | R3 | 52 | 0.0315 | 0.0128 | 0.76 [0.61, 0.96] |
+| full-validation | gemma-4-31b | R3x | 52 | 0.0281 | 0.0128 | 0.80 [0.64, 1.00] |
+| full-validation | gemma-4-31b | R4 | 52 | 0.0316 | 0.0128 | 0.80 [0.64, 1.01] |
+| full-validation | gemma-4-31b | R4x | 52 | 0.0272 | 0.0128 | 0.79 [0.63, 1.00] |
+| full-validation | gemma-4-31b | R5 | 52 | 0.0306 | 0.0128 | 0.81 [0.65, 1.03] |
+| full-validation | gemma-4-31b | R5x | 51 | 0.0281 | 0.0128 | 0.77 [0.61, 0.99] |
+| full-validation | opus-5.5 | P0 | 52 | 0.0367 | 0.0128 | 1.20 [0.98, 1.50] |
+| full-validation | opus-5.5 | R1 | 52 | 0.0779 | 0.0128 | 1.10 [0.77, 1.46] |
+| full-validation | opus-5.5 | R2 | 52 | 0.0793 | 0.0128 | 1.06 [0.76, 1.37] |
+| full-validation | opus-5.5 | R2x | 52 | 0.0878 | 0.0128 | 0.94 [0.65, 1.26] |
+| full-validation | opus-5.5 | R3 | 52 | 0.0764 | 0.0128 | 1.00 [0.71, 1.31] |
+| full-validation | opus-5.5 | R3x | 52 | 0.0806 | 0.0128 | 1.01 [0.72, 1.33] |
+| full-validation | opus-5.5 | R4 | 52 | 0.0719 | 0.0128 | 1.06 [0.76, 1.40] |
+| full-validation | opus-5.5 | R4x | 52 | 0.0789 | 0.0128 | 0.97 [0.71, 1.27] |
+| full-validation | opus-5.5 | R5 | 52 | 0.0710 | 0.0128 | 1.14 [0.85, 1.47] |
+| full-validation | opus-5.5 | R5x | 52 | 0.0764 | 0.0128 | 1.07 [0.77, 1.42] |
+| full-validation | llama-3.1-8b | P0 | 52 | 0.1423 | 0.0128 | 0.51 [0.38, 0.69] |
+| full-validation | llama-3.1-8b | R1 | 52 | 0.1440 | 0.0128 | 0.41 [0.31, 0.53] |
+| full-validation | llama-3.1-8b | R2 | 52 | 0.1528 | 0.0128 | 0.42 [0.33, 0.55] |
+| full-validation | llama-3.1-8b | R2x | 52 | 0.1556 | 0.0128 | 0.39 [0.30, 0.51] |
+| full-validation | llama-3.1-8b | R3 | 52 | 0.1447 | 0.0128 | 0.47 [0.35, 0.62] |
+| full-validation | llama-3.1-8b | R3x | 52 | 0.1476 | 0.0128 | 0.39 [0.31, 0.49] |
+| full-validation | llama-3.1-8b | R4 | 52 | 0.1533 | 0.0128 | 0.41 [0.32, 0.52] |
+| full-validation | llama-3.1-8b | R4x | 52 | 0.1475 | 0.0128 | 0.40 [0.31, 0.52] |
+| full-validation | llama-3.1-8b | R5 | 52 | 0.1360 | 0.0128 | 0.42 [0.31, 0.55] |
+| full-validation | llama-3.1-8b | R5x | 52 | 0.1607 | 0.0128 | 0.38 [0.29, 0.51] |
+| full-validation-note | qwen3.8-27b | R2+note | 52 | 0.0103 | 0.0128 | 0.54 [0.45, 0.66] |
+| full-validation-note | qwen3.8-27b | R2x+note | 50 | 0.0092 | 0.0128 | 0.58 [0.48, 0.69] |
+| full-validation-note | qwen3.8-27b | R3+note | 52 | 0.0107 | 0.0128 | 0.52 [0.43, 0.61] |
+| full-validation-note | qwen3.8-27b | R3x+note | 52 | 0.0096 | 0.0128 | 0.55 [0.46, 0.66] |
+| full-validation-note | qwen3.8-27b | R4+note | 52 | 0.0109 | 0.0128 | 0.55 [0.45, 0.66] |
+| full-validation-note | qwen3.8-27b | R4x+note | 52 | 0.0100 | 0.0128 | 0.59 [0.49, 0.72] |
+| full-validation-note | gemma-4-31b | R2+note | 52 | 0.0315 | 0.0128 | 0.75 [0.61, 0.93] |
+| full-validation-note | gemma-4-31b | R2x+note | 52 | 0.0275 | 0.0128 | 0.80 [0.63, 1.00] |
+| full-validation-note | gemma-4-31b | R3+note | 52 | 0.0291 | 0.0128 | 0.80 [0.65, 1.01] |
+| full-validation-note | gemma-4-31b | R3x+note | 52 | 0.0279 | 0.0128 | 0.80 [0.64, 1.00] |
+| full-validation-note | gemma-4-31b | R4+note | 52 | 0.0286 | 0.0128 | 0.78 [0.61, 0.99] |
+| full-validation-note | gemma-4-31b | R4x+note | 52 | 0.0278 | 0.0128 | 0.78 [0.63, 0.98] |
+| full-validation-note | opus-5.5 | R2+note | 52 | 0.0572 | 0.0128 | 1.23 [0.92, 1.56] |
+| full-validation-note | opus-5.5 | R2x+note | 52 | 0.0841 | 0.0128 | 1.01 [0.70, 1.37] |
+| full-validation-note | opus-5.5 | R3+note | 52 | 0.0627 | 0.0128 | 1.23 [0.93, 1.57] |
+| full-validation-note | opus-5.5 | R3x+note | 52 | 0.0877 | 0.0128 | 0.99 [0.67, 1.34] |
+| full-validation-note | opus-5.5 | R4+note | 52 | 0.0718 | 0.0128 | 1.07 [0.78, 1.38] |
+| full-validation-note | opus-5.5 | R4x+note | 52 | 0.0896 | 0.0128 | 1.01 [0.70, 1.37] |
+| full-validation-note | llama-3.1-8b | R2+note | 52 | 0.1462 | 0.0128 | 0.42 [0.32, 0.54] |
+| full-validation-note | llama-3.1-8b | R2x+note | 51 | 0.1565 | 0.0128 | 0.37 [0.29, 0.47] |
+| full-validation-note | llama-3.1-8b | R3+note | 52 | 0.1449 | 0.0128 | 0.42 [0.33, 0.52] |
+| full-validation-note | llama-3.1-8b | R3x+note | 52 | 0.1590 | 0.0128 | 0.37 [0.29, 0.47] |
+| full-validation-note | llama-3.1-8b | R4+note | 52 | 0.1569 | 0.0128 | 0.41 [0.32, 0.53] |
+| full-validation-note | llama-3.1-8b | R4x+note | 51 | 0.1476 | 0.0128 | 0.43 [0.33, 0.55] |
