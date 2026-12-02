@@ -93,3 +93,11 @@ which would take about a day of computing. Both conditions in a comparison are t
 same kernel. The observed style differences therefore differ slightly from the per_condition.csv values,
 which re-estimate the width per condition. Everything else is as planned (5,000 permutations, seed
 20261202, Holm within each question).
+
+## Amendment 2 (2026-12-02, before the style tests were run)
+
+Style distance (MMD²) in the permutation tests uses all sentences of the texts instead of a random 1,000 per
+group. Because a permutation only moves whole texts between the two conditions, the kernel sums between
+every pair of texts are computed once and each permutation is a weighted sum of them, which is exact and
+takes seconds instead of about ten hours. Checked against swf.metrics.style.mmd2_unbiased on test data
+(tests/test_analyze_style.py). The kernel width stays fixed per comparison (amendment 1).

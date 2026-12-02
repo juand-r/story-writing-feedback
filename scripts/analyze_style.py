@@ -1,15 +1,17 @@
 """Permutation tests of the style measures between two conditions (plan: docs/analysis-plan-2026-12-02.md).
 
-Style distance from human (MMD^2 against the human endings of the same stories) and style variety (across-
-story variance relative to the human endings) are one number per condition, so a story-level test is needed.
-For two conditions A and B of one author, over the stories scored in both: the statistic is
+Style distance from human (unbiased MMD^2 against the human endings of the same stories) and style variety
+(across-story variance relative to the human endings) are one number per condition, so a story-level test is
+needed. For two conditions A and B of one author, over the stories scored in both: the statistic is
 value(B) - value(A); the null distribution swaps A and B within each story at random (paired permutation).
 All four authors: the mean of the per-author statistics, permuting within every author.
 
-Amendment to the plan (2026-12-02, before running): within one comparison the MMD kernel width is fixed
-once, by the median heuristic on the human sentences plus both conditions' sentences, instead of being
-re-estimated in every permutation (re-estimating costs about a day). Both conditions are therefore
-measured with the same kernel. MMD uses up to 1,000 sentences per group, as measure_run.py does.
+Amendments to the plan (2026-12-02, both before the style tests were run):
+1. Within one comparison the kernel width is fixed once, by the median heuristic on (up to 1,000) human
+   sentences plus (up to 1,000) sentences of each condition, so both conditions use the same kernel.
+2. MMD^2 uses all sentences of the texts instead of a random 1,000 per group. A permutation only moves
+   whole texts between A and B, so the kernel sums between every pair of texts are computed once and each
+   permutation is a weighted sum of them: exact and fast, with no subsampling noise.
 
 Needs outputs/analysis/style_vectors/ from scripts/embed_style.py. Writes
 outputs/analysis/2026-12-02/{style_tests.csv, style_results.md}.
@@ -24,13 +26,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from swf.metrics.style import (  # noqa: E402
-    MMD_MAX_PER_GROUP,
-    across_story_variance,
-    median_heuristic_bandwidth,
-    mmd2_unbiased,
-    subsample_rows,
-)
+from swf.metrics.style import MMD_MAX_PER_GROUP, median_heuristic_bandwidth, subsample_rows  # noqa: E402
 
 spec = importlib.util.spec_from_file_location("az", Path(__file__).resolve().parent / "analyze_scores.py")
 az = importlib.util.module_from_spec(spec)
@@ -38,6 +34,7 @@ spec.loader.exec_module(az)
 
 VECTORS = Path("outputs/analysis/style_vectors")
 MEASURES = ["style_mmd2_vs_human", "style_variance_rel_human"]
+CHUNK_ROWS = 4000
 
 
 def load(run: str, author: str) -> dict[tuple[str, str], np.ndarray]:
@@ -45,13 +42,35 @@ def load(run: str, author: str) -> dict[tuple[str, str], np.ndarray]:
     return {tuple(k.split("|", 1)): data[k].astype(np.float64) for k in data.files}
 
 
-def statistics(a_texts, b_texts, human_texts, sigma, rng) -> tuple[float, float]:
-    """(MMD(B) - MMD(A), relative variance(B) - relative variance(A)) for one assignment of texts."""
-    human = subsample_rows(np.vstack(human_texts), MMD_MAX_PER_GROUP, rng)
-    mmd_a = mmd2_unbiased(human, subsample_rows(np.vstack(a_texts), MMD_MAX_PER_GROUP, rng), sigma=sigma).mmd2
-    mmd_b = mmd2_unbiased(human, subsample_rows(np.vstack(b_texts), MMD_MAX_PER_GROUP, rng), sigma=sigma).mmd2
-    v_h = across_story_variance(human_texts)
-    return mmd_b - mmd_a, (across_story_variance(b_texts) - across_story_variance(a_texts)) / v_h
+def block_sums(texts: list[np.ndarray], sigma: float) -> np.ndarray:
+    """M[i, j] = sum of k(x, y) over sentences x of text i and y of text j, k = exp(-d_cos^2 / (2 sigma^2))."""
+    lengths = np.array([len(t) for t in texts])
+    starts = np.concatenate([[0], np.cumsum(lengths)[:-1]])
+    unit = np.vstack(texts)
+    unit = unit / np.linalg.norm(unit, axis=1, keepdims=True)
+    owner = np.repeat(np.arange(len(texts)), lengths)
+    m = np.zeros((len(texts), len(texts)))
+    for lo in range(0, len(unit), CHUNK_ROWS):
+        hi = min(lo + CHUNK_ROWS, len(unit))
+        d = np.clip(1.0 - unit[lo:hi] @ unit.T, 0.0, 2.0)
+        k = np.exp(-(d**2) / (2.0 * sigma**2))
+        cols = np.add.reduceat(k, starts, axis=1)  # (rows, texts)
+        np.add.at(m, owner[lo:hi], cols)
+    return m
+
+
+def mmd2(m: np.ndarray, lengths: np.ndarray, h: np.ndarray, x: np.ndarray) -> np.ndarray:
+    """Unbiased MMD^2 between the human texts (indicator h) and texts x; x may be (permutations, texts)."""
+    x = np.atleast_2d(x).astype(float)
+    n_h, n_x = lengths @ h, x @ lengths
+    term_hh = (h @ m @ h - n_h) / (n_h * (n_h - 1))  # k(x, x) = 1 on the diagonal
+    term_xx = (np.einsum("pi,ij,pj->p", x, m, x) - n_x) / (n_x * (n_x - 1))
+    term_hx = (x @ (m @ h)) / (n_h * n_x)
+    return term_hh + term_xx - 2.0 * term_hx
+
+
+def variance(centroids: np.ndarray) -> float:
+    return float(np.sum(np.var(centroids, axis=0, ddof=1)))
 
 
 def main() -> int:
@@ -67,28 +86,41 @@ def main() -> int:
         for author in az.AUTHORS:
             va, vb = vectors[run_a][author], vectors[run_b][author]
             stories = sorted({s for s, c in va if c == cond_a} & {s for s, c in vb if c == cond_b})
-            a_texts = [va[(s, cond_a)] for s in stories]
-            b_texts = [vb[(s, cond_b)] for s in stories]
-            human_texts = [va[(s, "human")] for s in stories]
-            pool = np.vstack(
-                [subsample_rows(np.vstack(t), MMD_MAX_PER_GROUP, rng) for t in (human_texts, a_texts, b_texts)]
-            )
+            n = len(stories)
+            texts = [va[(s, cond_a)] for s in stories] + [vb[(s, cond_b)] for s in stories]
+            texts += [va[(s, "human")] for s in stories]
+            groups = [np.vstack(texts[i * n : (i + 1) * n]) for i in range(3)]
+            pool = np.vstack([subsample_rows(g, MMD_MAX_PER_GROUP, rng) for g in groups])
             sigma = median_heuristic_bandwidth(pool)
-            observed[author] = statistics(a_texts, b_texts, human_texts, sigma, rng)
-            perms = np.empty((args.permutations, 2))
-            for i in range(args.permutations):
-                swap = rng.random(len(stories)) < 0.5
-                pa = [b if s else a for a, b, s in zip(a_texts, b_texts, swap, strict=True)]
-                pb = [a if s else b for a, b, s in zip(a_texts, b_texts, swap, strict=True)]
-                perms[i] = statistics(pa, pb, human_texts, sigma, rng)
-            null[author] = perms
-            observed[author] = (*observed[author], len(stories))
-        groups = [(a, [a]) for a in az.AUTHORS] + [("all four", az.AUTHORS)]
-        for name, members in groups:
+            m = block_sums(texts, sigma)
+            lengths = np.array([len(t) for t in texts], dtype=float)
+            h = np.r_[np.zeros(2 * n), np.ones(n)]
+            centroids = np.array([t.mean(axis=0) for t in texts])
+            v_h = variance(centroids[2 * n :])
+            swap = rng.random((args.permutations, n)) < 0.5
+            zeros = np.zeros((args.permutations, n), bool)
+            a_ind = np.hstack([~swap, swap, zeros]).astype(float)
+            b_ind = np.hstack([swap, ~swap, zeros]).astype(float)
+            a0 = np.r_[np.ones(n), np.zeros(2 * n)]
+            b0 = np.r_[np.zeros(n), np.ones(n), np.zeros(n)]
+            obs_mmd = float(mmd2(m, lengths, h, b0)[0] - mmd2(m, lengths, h, a0)[0])
+            obs_var = (variance(centroids[n : 2 * n]) - variance(centroids[:n])) / v_h
+            perm_mmd = mmd2(m, lengths, h, b_ind) - mmd2(m, lengths, h, a_ind)
+            idx = np.arange(n)
+            perm_var = np.array(
+                [
+                    (variance(centroids[np.where(s, idx, idx + n)]) - variance(centroids[np.where(s, idx + n, idx)]))
+                    / v_h
+                    for s in swap
+                ]
+            )
+            observed[author] = (obs_mmd, obs_var, n)
+            null[author] = np.column_stack([perm_mmd, perm_var])
+        for name, members in [(a, [a]) for a in az.AUTHORS] + [("all four", az.AUTHORS)]:
             for j, measure in enumerate(MEASURES):
                 obs = float(np.mean([observed[a][j] for a in members]))
                 dist = np.mean([null[a][:, j] for a in members], axis=0)
-                p = (1 + np.sum(np.abs(dist) >= abs(obs))) / (1 + len(dist))
+                p = (1 + np.sum(np.abs(dist) >= abs(obs) - 1e-12)) / (1 + len(dist))
                 rows.append(
                     {
                         "question": question,
@@ -102,8 +134,8 @@ def main() -> int:
                 )
         print(f"{question} {label}: done", flush=True)
     for question in sorted({r["question"] for r in rows}):
-        idx = [i for i, r in enumerate(rows) if r["question"] == question]
-        for i, adj in zip(idx, az.holm([rows[i]["p"] for i in idx]), strict=True):
+        idx_q = [i for i, r in enumerate(rows) if r["question"] == question]
+        for i, adj in zip(idx_q, az.holm([rows[i]["p"] for i in idx_q]), strict=True):
             rows[i]["p_holm"] = adj
             rows[i]["significant"] = adj < 0.05
     out = az.OUT
