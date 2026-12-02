@@ -17,7 +17,6 @@ Usage (project root): .venv/bin/python scripts/analyze_style.py [--permutations 
 """
 
 import argparse
-import csv
 import importlib.util
 import sys
 from pathlib import Path
