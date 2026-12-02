@@ -84,3 +84,12 @@ variety between two conditions. Same questions, same Holm correction.
 
 `scripts/analyze_scores.py` writes tables to `outputs/analysis/2026-12-02/`; the write-up goes in
 `docs/analysis-2026-12-02.md`, written from those tables.
+
+## Amendment (2026-12-02, before the style tests were run; the per-text tests had been run)
+
+For the style permutation tests, the MMD kernel width is fixed once per comparison (median heuristic on
+the human sentences plus both conditions' sentences) instead of being re-estimated in each permutation,
+which would take about a day of computing. Both conditions in a comparison are then measured with the
+same kernel. The observed style differences therefore differ slightly from the per_condition.csv values,
+which re-estimate the width per condition. Everything else is as planned (5,000 permutations, seed
+20261202, Holm within each question).
