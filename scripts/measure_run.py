@@ -26,8 +26,6 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from swf.clean import clean_story  # noqa: E402
-from swf.data import load_tmas, normalize_whitespace, sentence_spans  # noqa: E402
 from swf.metrics.affect import affect_profile, make_hf_goemotions_scorer  # noqa: E402
 from swf.metrics.style import (  # noqa: E402
     make_styledistance_embedder,
@@ -35,17 +33,10 @@ from swf.metrics.style import (  # noqa: E402
     style_mmd2,
 )
 from swf.metrics.thematic import MIN_SENTENCES_FOR_CV, make_openai_embedder, thematic_motion  # noqa: E402
-from swf.parse import is_declined_revision  # noqa: E402
-from swf.pipeline import STAGE_CONTINUATION, STATUS_OK, load_config  # noqa: E402
+from swf.pipeline import load_config  # noqa: E402
+from swf.scoring_texts import HUMAN, sentences_of, texts_to_score  # noqa: E402
 
-HUMAN = "human"
 STYLE_SEED = 0
-
-
-def sentences_of(text: str) -> list[str]:
-    """Normalize whitespace, then split into sentences with the Li et al. rule."""
-    normalized = normalize_whitespace(text)
-    return [normalized[a:b] for a, b in sentence_spans(normalized) if normalized[a:b].strip()]
 
 
 def main() -> int:
@@ -57,26 +48,7 @@ def main() -> int:
 
     config = load_config(args.config)
     records = [json.loads(line) for line in open(config.store_path, encoding="utf-8") if line.strip()]
-    ok = [r for r in records if r["status"] == STATUS_OK]
-    keys = sorted({r["story_key"] for r in ok})
-    stories = {
-        s.key: s
-        for s in load_tmas(target_word_fraction=config.target_word_fraction, paragraph_window=config.paragraph_window)
-        if s.key in keys
-    }
-
-    # (story, condition) -> text. Conditions: human, the draft stage, and each revision stage.
-    texts: dict[tuple[str, str], str] = {(k, HUMAN): stories[k].human_part_two for k in keys}
-    drafts_by_story = {r["story_key"]: r["result"]["text"] for r in ok if r["stage"] == STAGE_CONTINUATION}
-    for r in ok:
-        if r["stage"].startswith("R") and is_declined_revision(
-            drafts_by_story.get(r["story_key"], ""), r["result"]["text"]
-        ):
-            continue  # an author's note declining to revise (2026-11-18), not story text; recomputed from the text
-        if r["stage"] == STAGE_CONTINUATION or r["stage"].startswith("R"):
-            # Measured on the story text only: author remarks around it are removed (swf.clean,
-            # JD 2026-11-18). The stored response is not changed.
-            texts[(r["story_key"], r["stage"])] = clean_story(r["result"]["text"]).text
+    texts = texts_to_score(records, config)  # human Part Two, draft and scorable revisions (swf.scoring_texts)
     sents = {key: sentences_of(text) for key, text in texts.items()}
 
     score_fn = make_hf_goemotions_scorer()
