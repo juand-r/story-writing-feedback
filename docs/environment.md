@@ -40,3 +40,10 @@ or reboot into a kernel that has the module. Open models run on mll until then.
   read state (`squeue`, `ls`, `cat`).
 - **Gemma-4-31B-it weights:** `/datastor2/jdr/.cache/huggingface/hub`, revision
   `518276fb130dc81caf9a4f772e65e63ef2526493` (older than the current Hub version).
+
+## Chat dashboard (added 2026-12-07)
+
+The shared raca chat dashboard (`raca/tools/claude-dashboard`) runs for this project on Spark at
+http://100.88.20.39:8908 (Tailscale only, no password). Config: `dashboard.toml`; start or stop with
+`scripts/dashboard.sh start|stop`. Chat messages live in `.dashboard/` (git-ignored). This is separate
+from the Railway review site in `dashboard/`.

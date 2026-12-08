@@ -32,3 +32,6 @@ checkpoints/
 *.npz
 *.pkl
 dashboard/site/data/
+
+# Chat dashboard state (raca/tools/claude-dashboard)
+.dashboard/

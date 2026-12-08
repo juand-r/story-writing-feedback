@@ -1,0 +1,44 @@
+# Config for the shared chat dashboard tool at raca/tools/claude-dashboard (not the Railway review site in dashboard/).
+# Start: scripts/dashboard.sh start
+title = "story-writing-feedback"
+host = "tailscale"
+port = 8908
+timezone = "America/Chicago"
+state_dir = ".dashboard"   # chat messages, server pid and log (git-ignored)
+
+[[pages]]
+title = "Status"
+kind = "status"
+file = "../../notes/experiments/story-writing-feedback/flow_state.json"
+fields = { phase = "Phase", next_action = "Next", redteam_status = "Red team", updated = "Updated" }
+then = "../../notes/experiments/story-writing-feedback/EXPERIMENT_README.md"
+
+[[pages]]                  # analysis of the flattening scores, full run and +note run
+title = "Analysis"
+kind = "markdown"
+file = "docs/analysis-2026-12-02.md"
+
+[[pages]]
+title = "Analysis plan"
+kind = "markdown"
+file = "docs/analysis-plan-2026-12-02.md"
+
+[[pages]]
+title = "Observations"
+kind = "markdown"
+file = "docs/observations.md"
+
+[[pages]]
+title = "Plan"
+kind = "markdown"
+file = "docs/plan.md"
+
+[[pages]]
+title = "Run settings"
+kind = "markdown"
+file = "docs/run-settings.md"
+
+[[pages]]
+title = "Timeline"
+kind = "activity_log"
+file = "../../notes/experiments/story-writing-feedback/activity_log.jsonl"
